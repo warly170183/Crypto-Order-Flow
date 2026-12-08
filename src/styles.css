@@ -1884,3 +1884,9 @@ main { flex: 1; padding: 14px 24px 0; }
 
 
 
+
+/* Data that is not current is never dressed as live. */
+.statusbar.alert { border: 2px solid var(--bear); }
+.statusbar.alert .dot { background: var(--bear); }
+.statusbar .warn { color: var(--bear-ink); font-weight: 600; }
+.app.old-data main { filter: grayscale(1); opacity: .6; }

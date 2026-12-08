@@ -41,6 +41,7 @@ export const SHORT_BUILDUP: Record<string, string> = {
   SHORT_BUILD: 'Short build-up',
   LONG_UNWIND: 'Long unwinding',
   NEUTRAL: 'No new positions',
+  NO_DATA: 'No OI data',
 };
 
 export function shortPrice(v: number | null | undefined): string {

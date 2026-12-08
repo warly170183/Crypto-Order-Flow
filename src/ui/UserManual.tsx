@@ -1,10 +1,7 @@
 import { useMemo, useState } from 'react';
-import { ArrowDownRight, ArrowRight, ArrowUpRight, CheckCircle2, Copy, Radio, Send } from 'lucide-react';
-import type { Exchange } from '../data/crypto';
+import { ArrowDownRight, ArrowRight, ArrowUpRight, CheckCircle2 } from 'lucide-react';
 import { useI18n } from '../i18n/LocaleContext';
-import { buildTradingOptions } from '../model/analysis';
 import type { Flow, WindowId } from '../model/flow';
-import { buildTitanPayload, publishToTitan, TITAN_CHANNEL, TITAN_MSG_TYPE } from '../model/titan';
 import type { UniverseId } from '../model/universe';
 import { buildVolumeProfile } from '../model/volumeProfile';
 import { compactUsd, price, signedPct } from './format';
@@ -13,12 +10,10 @@ import { usePalette } from './usePalette';
 
 interface Props {
   flow: Flow | null;
-  exchange: Exchange | 'auto';
   windowId: WindowId;
   universe: UniverseId;
   onSelectWindow: (w: WindowId) => void;
   onSelectUniverse: (u: UniverseId) => void;
-  onSelectExchange: (ex: Exchange | 'auto') => void;
   onInspectAsset: (symbol: string) => void;
   onOpenBoard: () => void;
   onToast: (msg: string) => void;
@@ -27,21 +22,17 @@ interface Props {
 type WorkflowStepId = 'scope' | 'tunnels' | 'conviction' | 'execution';
 type ManualPresetId = 'healthy-bull' | 'short-cover' | 'heavy-bear' | 'tight-range';
 type VpShapeId = 'balanced-d' | 'support-b' | 'resistance-p' | 'live';
-type TitanChannelId = 'rest' | 'postmessage' | 'broadcast';
 
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
 
 export function UserManual({
   flow,
-  exchange,
   windowId,
   universe,
   onSelectWindow,
   onSelectUniverse,
-  onSelectExchange,
   onInspectAsset,
   onOpenBoard,
-  onToast,
 }: Props) {
   const { lang } = useI18n();
   const es = lang === 'es';
@@ -50,7 +41,7 @@ export function UserManual({
   // Module 1: 4-step workflow guide
   const [step, setStep] = useState<WorkflowStepId>('scope');
 
-  // Module 2: Interactive chart, 15m arrow & Trend Strength Index lab
+  // Module 2: Interactive chart and 15m arrow lab
   const [preset, setPreset] = useState<ManualPresetId>('healthy-bull');
   const [simMovePct, setSimMovePct] = useState<number>(4.8);
   const [simOiPct, setSimOiPct] = useState<number>(6.2);
@@ -62,20 +53,6 @@ export function UserManual({
   const [vpLiveSymbol, setVpLiveSymbol] = useState<string>('');
   const [vpHoverIdx, setVpHoverIdx] = useState<number | null>(null);
 
-  // Module 4: R:R & Trading Options simulator
-  const [rrMode, setRrMode] = useState<'LONG' | 'SHORT' | 'WAIT'>('LONG');
-  const [stopDistPct, setStopDistPct] = useState<number>(1.8);
-  const [targetDistPct, setTargetDistPct] = useState<number>(4.2);
-
-  // Module 5: Exchange & derivatives guide
-  const [guideVenue, setGuideVenue] = useState<'binance' | 'bybit' | 'okx' | 'gate'>('okx');
-
-  // Module 6: Titán integration hub
-  const [titanChannel, setTitanChannel] = useState<TitanChannelId>('rest');
-  const [titanSymbol, setTitanSymbol] = useState<string>('');
-  const [dispatchCount, setDispatchCount] = useState<number>(0);
-  const [lastDispatchInfo, setLastDispatchInfo] = useState<string | null>(null);
-
   const workflowSteps = useMemo(
     () =>
       es
@@ -83,17 +60,17 @@ export function UserManual({
             {
               id: 'scope' as const,
               num: '01',
-              title: 'Configura Ventana, Universo y Exchange',
+              title: 'Configura Ventana y Universo',
               goal: 'Define el horizonte temporal y la profundidad del radar antes de leer señales.',
-              how: 'La barra superior controla tres filtros fundamentales: la Ventana (24h para sesgo estructural diario, 4h para swing intradía, 1h para pulso rápido), el Universo (Top 20 para mayor liquidez y menor ruido; Top 40/80 para rotaciones de altcoins) y el Exchange en la barra de estado (Auto con conmutación automática o Binance / Bybit / OKX / Gate.io).',
+              how: 'La barra superior controla dos filtros: la Ventana (24h para sesgo estructural diario, 4h para swing intradía, 1h para pulso rápido) y el Universo (Top 20 para mayor liquidez y menor ruido; Top 40/80 para rotaciones de altcoins). Los datos son siempre de OKX.',
               rules: [
                 'Empieza siempre mirando 24h en Top 40 para entender si el día es comprador, vendedor o lateral.',
                 'Baja a 4h o 1h únicamente cuando ya identificaste un sector líder y buscas el punto exacto de entrada.',
-                'Si un exchange muestra distorsión puntual de funding, contrasta el mismo ticker cambiando de venue.',
+                'La barra de estado avisa si faltan monedas por cargar, si alguna quedó fuera por dato atrasado o si no hay datos en vivo.',
               ],
               doTxt: 'Alinea 24h + 4h antes de ejecutar en 1h o 15m.',
               dontTxt: 'No operes picos aislados de 1h que contradicen la dirección dominante de 24h.',
-              refLabel: 'Ventana / Universo / Exchange',
+              refLabel: 'Ventana / Universo',
             },
             {
               id: 'tunnels' as const,
@@ -113,49 +90,49 @@ export function UserManual({
             {
               id: 'conviction' as const,
               num: '03',
-              title: 'Valida Build-Up, 5 Checks, Flecha 15m e Índice 1–100%',
+              title: 'Valida Build-Up, 5 Checks y Flecha 15m',
               goal: 'Distingue entrada real de capital nuevo frente a simples cierres forzados o rebotes vacíos.',
-              how: 'Cada tile concentra cuatro lecturas clave: el retorno %, el símbolo de Build-Up (punto relleno = sube el Open Interest con dinero nuevo; anillo hueco = cae el OI por cierre de posiciones), la flecha inferior derecha (↑/↓) con el impulso inmediato de los últimos 15 minutos, y al seleccionarlo obtienes los 5 Checks de convicción junto al Índice de Fuerza de Tendencia (1% al 100%).',
+              how: 'Cada tile concentra cuatro lecturas clave: el retorno %, el símbolo de Build-Up (punto relleno = sube el Open Interest con dinero nuevo; anillo hueco = cae el OI por cierre de posiciones), la flecha inferior derecha (↑/↓) con el impulso inmediato de los últimos 15 minutos, y al seleccionarlo obtienes los 5 Checks. Si OKX no da Open Interest para la ventana, la moneda aparece como «sin dato de OI», que no es lo mismo que neutral.',
               rules: [
                 'Check 1 (OI fresco): confirma apertura real de contratos a favor del precio.',
                 'Check 2 (Ventana corta) + Flecha 15m: aseguran que la tendencia no está girando ahora mismo.',
                 'Check 3 (Flujo Taker) + Checks 4 y 5 (BTC y Sector): validan agresión compradora/vendedora real y respaldo sistémico.',
               ],
-              doTxt: 'Busca punto relleno + al menos 4/5 checks + flecha 15m apuntando al mismo lado + Índice ≥ 65%.',
+              doTxt: 'Busca punto relleno + al menos 4/5 checks + flecha 15m apuntando al mismo lado en la ventana elegida.',
               dontTxt: 'Desconfía de subidas con anillo hueco (short covering) cuya flecha 15m ya giró en rojo.',
-              refLabel: 'Build-up · Índice 1–100%',
+              refLabel: 'Build-up · Checks',
             },
             {
               id: 'execution' as const,
               num: '04',
-              title: 'Ejecuta con Perfil de Volumen, S/R y Opciones de Trading',
-              goal: 'Define entrada, invalidación y objetivo con gestión matemática del riesgo.',
-              how: 'Abre el selector desplegable «Activos» (o haz clic sobre cualquier tarjeta/tile) para cargar el gráfico de velas de 5m con el Perfil de Volumen por niveles justo debajo. Ubica el POC (Point of Control), el Área de Valor 70%, la zona sombreada de entrada OI de 15m y los muros de Soporte/Resistencia. Luego revisa la sección «Opciones de Trading por activo» para escoger entre Continuación en Retroceso, Ruptura, Rechazo Táctico o Esperar.',
+              title: 'Sitúa los niveles con el Perfil de Volumen y S/R',
+              goal: 'Localiza dónde se ha negociado antes de decidir nada.',
+              how: 'Abre el selector desplegable «Activos» (o haz clic sobre cualquier tarjeta/tile) para cargar el gráfico de velas de 5m con el Perfil de Volumen por niveles justo debajo. Ubica el POC (Point of Control), el Área de Valor 70%, la zona sombreada de entrada OI de 15m y los muros de Soporte/Resistencia. La decisión de operar, el stop y el tamaño son tuyos: la aplicación no los propone.',
               rules: [
                 'Usa el Perfil de Volumen debajo del gráfico para no comprar justo contra un Nodo de Alto Volumen superior (Resistencia).',
                 'Coloca el Stop fuera de la Zona OI 15m o detrás del Soporte/Resistencia estructural.',
                 'Si el activo está en Rango (barra central), espera ruptura con aumento de OI > +1% o opera solo extremos S/R.',
               ],
-              doTxt: 'Exige un ratio R:R mínimo de 1 : 1.8 y espera confirmación de vela en el gatillo.',
+              doTxt: 'Decide la invalidación antes de entrar y espera el cierre de la vela.',
               dontTxt: 'Nunca entres en medio de una zona vacía sin nivel de invalidación claro.',
-              refLabel: 'Perfil · Opciones de Trading',
+              refLabel: 'Perfil · S/R',
             },
           ]
         : [
             {
               id: 'scope' as const,
               num: '01',
-              title: 'Set Window, Universe, and Exchange',
+              title: 'Set Window and Universe',
               goal: 'Lock in your time horizon and market breadth before evaluating individual setups.',
-              how: 'The top controls define three core filters: Window (24h for structural daily bias, 4h for intraday swing, 1h for short-term momentum), Universe (Top 20 for deepest liquidity; Top 40/80 for altcoin rotation), and Exchange in the status bar (Auto failover or Binance / Bybit / OKX / Gate.io).',
+              how: 'The top controls define two filters: Window (24h for structural daily bias, 4h for intraday swing, 1h for short-term momentum) and Universe (Top 20 for deepest liquidity; Top 40/80 for altcoin rotation). Data always comes from OKX.',
               rules: [
                 'Always inspect 24h + Top 40 first to know whether the session is risk-on, risk-off, or compressed.',
                 'Drop down to 4h or 1h only after finding sector leadership to refine execution timing.',
-                'Switch venues if funding or taker readings look skewed on a single exchange.',
+                'The status bar says when coins are still loading, when one is left off for old data, or when there is no live data.',
               ],
               doTxt: 'Align 24h and 4h direction before timing entries on 1h or 15m.',
               dontTxt: 'Never chase isolated 1h spikes that fight a clear opposite 24h trend.',
-              refLabel: 'Window / Universe / Venue',
+              refLabel: 'Window / Universe',
             },
             {
               id: 'tunnels' as const,
@@ -175,32 +152,32 @@ export function UserManual({
             {
               id: 'conviction' as const,
               num: '03',
-              title: 'Verify Build-Up, 5 Checks, 15m Arrow & 1–100% Index',
+              title: 'Verify Build-Up, 5 Checks & 15m Arrow',
               goal: 'Separate fresh capital inflows from short-lived position covering.',
-              how: 'Each tile encodes four signals: window % change, Build-Up regime (filled dot = fresh contracts opening with OI +; hollow ring = contracts closing with OI −), the bottom-right ↑/↓ arrow for immediate 15-minute direction, and clicking/selecting reveals the 5 Conviction Checks plus the 1–100% Trend Strength Index.',
+              how: 'Each tile encodes four signals: window % change, Build-Up regime (filled dot = fresh contracts opening with OI +; hollow ring = contracts closing with OI −), the bottom-right ↑/↓ arrow for immediate 15-minute direction, and selecting a coin reveals its 5 checks. If OKX gives no open interest for the window the coin reads “no open interest data”, which is not the same as neutral.',
               rules: [
                 'Check 1 (Fresh OI) validates that new leveraged money backs the move.',
                 'Check 2 (Short confirm) + 15m Arrow verify momentum is active right now, not fading.',
                 'Check 3 (Taker flow) + Checks 4 & 5 (BTC & Sector) confirm aggressive market orders and broad alignment.',
               ],
-              doTxt: 'Look for a filled dot + 4/5+ checks + aligned 15m arrow + Trend Index ≥ 65%.',
+              doTxt: 'Look for a filled dot + 4/5+ checks + aligned 15m arrow on the chosen window.',
               dontTxt: 'Be careful on hollow-ring rallies (short covering) whose 15m arrow just turned down.',
-              refLabel: 'Build-up · 1–100% Index',
+              refLabel: 'Build-up · Checks',
             },
             {
               id: 'execution' as const,
               num: '04',
-              title: 'Execute with Volume Profile, S/R & Trading Options',
-              goal: 'Anchor entries, invalidation, and targets to real price density levels.',
-              how: 'Pick any asset from the topbar «Assets» dropdown or click its tile to open the 5m candle chart with the Volume Profile indicator directly below it. Locate the POC (Point of Control), 70% Value Area, shaded 15m OI zone, and Support/Resistance walls. Then inspect «Trading Options by Asset» to choose Continuation, Breakout, Tactical Fade, or Wait.',
+              title: 'Locate levels with Volume Profile & S/R',
+              goal: 'See where volume traded before deciding anything.',
+              how: 'Pick any asset from the topbar «Assets» dropdown or click its tile to open the 5m candle chart with the Volume Profile indicator directly below it. Locate the POC (Point of Control), 70% Value Area, shaded 15m OI zone, and Support/Resistance walls. The decision to trade, the stop and the size are yours: the app proposes none.',
               rules: [
                 'Check the Volume Profile below the chart so you never buy directly into a heavy upper High-Volume Node.',
                 'Place invalidation stops beyond the 15m OI Zone or structural Support/Resistance.',
                 'In Rangebound regimes, wait for an OI breakout (> +1%) or trade outer range boundaries only.',
               ],
-              doTxt: 'Require at least 1 : 1.8 R:R and wait for candle confirmation at the trigger.',
+              doTxt: 'Set your invalidation before entering and wait for the candle to close.',
               dontTxt: 'Never enter mid-range without a nearby Volume Node or S/R stop anchor.',
-              refLabel: 'Profile · Trading Options',
+              refLabel: 'Profile · S/R',
             },
           ],
     [es],
@@ -234,7 +211,7 @@ export function UserManual({
     }
   };
 
-  // Simulated Trend Index & Candle series for Module 2
+  // Simulated candle series for Module 2
   const labEval = useMemo(() => {
     const isRange = Math.abs(simMovePct) < 0.7;
     const side: 'bull' | 'bear' | 'flat' = isRange ? 'flat' : simMovePct > 0 ? 'bull' : 'bear';
@@ -244,25 +221,6 @@ export function UserManual({
       : simMovePct > 0
         ? sim15mPct > 0
         : sim15mPct < 0;
-
-    let score = 0;
-    let cMove = 0;
-    let cOi = 0;
-    let cChk = 0;
-    let cShort = 0;
-    if (isRange) {
-      cMove = Math.round((1 - clamp(Math.abs(simMovePct) / 0.7, 0, 1)) * 100);
-      cOi = Math.round((1 - clamp(Math.abs(simOiPct) / 6, 0, 1)) * 100);
-      cChk = Math.round(clamp(1 - Math.abs(simMovePct) / 1.5, 0.3, 1) * 100);
-      cShort = aligned15m ? 100 : 25;
-      score = Math.round(clamp(0.45 * cMove + 0.15 * cOi + 0.25 * cChk + 0.15 * cShort, 1, 100));
-    } else {
-      cMove = Math.round(clamp(Math.abs(simMovePct) / 9, 0, 1) * 100);
-      cOi = Math.round((fresh ? 0.45 + 0.55 * clamp(Math.abs(simOiPct) / 8, 0, 1) : 0.2 + 0.25 * clamp(Math.abs(simOiPct) / 8, 0, 1)) * 100);
-      cChk = Math.round(clamp(simChecks / 5, 0, 1) * 100);
-      cShort = aligned15m ? 100 : 10;
-      score = Math.round(clamp(0.4 * cMove + 0.25 * cOi + 0.25 * cChk + 0.1 * cShort, 1, 100));
-    }
 
     const buildLabel = isRange
       ? es ? 'Neutro / Consolidación en rango' : 'Neutral / Range consolidation'
@@ -279,19 +237,6 @@ export function UserManual({
       : side === 'bull'
         ? es ? 'Tendencia Alcista' : 'Bullish Trend'
         : es ? 'Tendencia Bajista' : 'Bearish Trend';
-
-    const scoreBand =
-      score >= 70
-        ? es
-          ? '70–100% · Tendencia sólida: favorece operaciones a favor de la tendencia (Continuación / Ruptura).'
-          : '70–100% · Strong trend: favors trend-following entries (Continuation / Breakout).'
-        : score >= 40
-          ? es
-            ? '40–69% · Fuerza moderada: exige confirmación en la flecha de 15m y rebote exacto en Zona OI / S/R.'
-            : '40–69% · Moderate strength: require 15m alignment and clean S/R or OI zone bounce.'
-          : es
-            ? '1–39% · Impulso débil o divergente: alto riesgo de lateralización o giro; prioriza Esperar.'
-            : '1–39% · Weak or diverging move: high chop/reversal risk; prefer Wait.' ;
 
     const advice = isRange
       ? es
@@ -323,7 +268,7 @@ export function UserManual({
       cur = c;
     }
 
-    return { isRange, side, fresh, aligned15m, score, cMove, cOi, cChk, cShort, scoreBand, buildLabel, regimeText, advice, bars };
+    return { isRange, side, fresh, aligned15m, buildLabel, regimeText, advice, bars };
   }, [simMovePct, simOiPct, sim15mPct, simChecks, es]);
 
   // Module 3: Volume Profile Lab (synthetic archetypes OR live asset)
@@ -423,157 +368,20 @@ export function UserManual({
     return { ...meta, spot, sup, res, prof };
   }, [vpShape, vpLiveAsset, es]);
 
-  // Module 4: R:R Geometry & live sample
-  const sampleAsset = useMemo(() => {
-    if (!flow) return null;
-    if (rrMode === 'LONG') return flow.featured.bullish[0] ?? flow.benchmark ?? flow.assets[0] ?? null;
-    if (rrMode === 'SHORT') return flow.featured.bearish[0] ?? flow.benchmark ?? flow.assets[0] ?? null;
-    return flow.rangebound[0] ?? flow.benchmark ?? flow.assets[0] ?? null;
-  }, [flow, rrMode]);
-
-  const sampleSetup = useMemo(() => {
-    if (!flow || !sampleAsset) return null;
-    return buildTradingOptions(sampleAsset, flow, lang)[0] ?? null;
-  }, [flow, sampleAsset, lang]);
-
-  const rrRatio = stopDistPct > 0 ? targetDistPct / stopDistPct : 0;
-  const rrVerdict =
-    rrMode === 'WAIT'
-      ? es
-        ? 'Modo Espera: no hay ventaja clara hasta romper el rango con expansión de OI > +1%.'
-        : 'Wait mode: no clean edge until price breaks outside the box with > +1% OI expansion.'
-      : rrRatio >= 2
-        ? es
-          ? `Ratio saludable (1 : ${rrRatio.toFixed(1)}). La recompensa duplica con creces el riesgo asumido, permitiendo ser rentable incluso acertando menos del 50% de las veces.`
-          : `Healthy ratio (1 : ${rrRatio.toFixed(1)}). Reward clearly outweighs risk, supporting positive expectancy even below a 50% win rate.`
-        : rrRatio >= 1.4
-          ? es
-            ? `Ratio aceptable (1 : ${rrRatio.toFixed(1)}). Exige confirmación fuerte en 15m, al menos 4/5 checks y soporte/resistencia cercano en el Perfil de Volumen.`
-            : `Acceptable ratio (1 : ${rrRatio.toFixed(1)}). Require 15m confirmation, 4/5+ checks, and clean Volume Profile S/R alignment.`
-          : es
-            ? `Ratio desfavorable (1 : ${rrRatio.toFixed(1)}). El precio está demasiado cerca del muro objetivo; espera un retroceso hacia la Zona OI o el POC.`
-            : `Poor ratio (1 : ${rrRatio.toFixed(1)}). Entry is too close to the target wall; wait for a pullback to the OI zone or POC.`;
-
-  // Module 6: Live Titán JSON Payload
-  const titanPayload = useMemo(() => {
-    if (!flow) return null;
-    return buildTitanPayload(flow, {
-      exchangeMode: exchange,
-      universe: universe.toUpperCase(),
-      lang,
-      symbol: titanSymbol || undefined,
-    });
-  }, [flow, exchange, universe, lang, titanSymbol]);
-
-  const previewJson = useMemo(() => {
-    if (!titanPayload) return '';
-    const trimmed = {
-      ...titanPayload,
-      assets: titanPayload.assets.slice(0, 2),
-      _note: titanPayload.assets.length > 2 ? `... +${titanPayload.assets.length - 2} assets omitted in preview` : undefined,
-    };
-    return JSON.stringify(trimmed, null, 2);
-  }, [titanPayload]);
-
-  const apiEndpointUrl = useMemo(() => {
-    const base = typeof window !== 'undefined' ? window.location.origin : 'https://tu-servidor';
-    const qs = new URLSearchParams({ window: windowId, universe, exchange, lang });
-    if (titanSymbol) qs.set('symbol', titanSymbol);
-    return `${base}/api/titan/feed?${qs.toString()}`;
-  }, [windowId, universe, exchange, lang, titanSymbol]);
-
-  const handleDispatchTitan = () => {
-    if (!titanPayload) return;
-    const { channels } = publishToTitan(titanPayload);
-    setDispatchCount(c => c + 1);
-    const ts = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
-    setLastDispatchInfo(`${ts} · ${titanPayload.assets.length} ${es ? 'activos enviados vía' : 'assets pushed via'} ${channels.join(' + ')}`);
-    onToast(es ? `Paquete emitido al canal de Titán (${titanPayload.assets.length} activos).` : `Signal payload dispatched to Titán (${titanPayload.assets.length} assets).`);
-  };
-
-  const handleCopy = async (text: string, okMsg: string) => {
-    try {
-      await navigator.clipboard.writeText(text);
-      onToast(okMsg);
-    } catch {
-      onToast(es ? 'El navegador bloqueó el portapapeles.' : 'Clipboard access blocked by browser.');
-    }
-  };
-
-  const venueDetails = useMemo(
-    () => ({
-      binance: {
-        name: 'Binance Futures',
-        strength: es ? 'Máxima profundidad en libro y volumen global' : 'Deepest global order book & perp volume',
-        bestFor: es ? 'Referencia principal de mercado y rupturas limpias en Top 80.' : 'Primary market benchmark and clean Top 80 breakouts.',
-        coverage: 96,
-        oiDepth: 95,
-        speed: 92,
-      },
-      bybit: {
-        name: 'Bybit Linear',
-        strength: es ? 'Muy sensible a flujos minoristas y rotaciones en altcoins' : 'Highly responsive to altcoin rotation & perpetual flows',
-        bestFor: es ? 'Detectar momentum temprano en Memes, AI y Capa 1.' : 'Spotting early momentum in Memes, AI, and Layer 1s.',
-        coverage: 90,
-        oiDepth: 88,
-        speed: 90,
-      },
-      okx: {
-        name: 'OKX Perpetuals (v5)',
-        strength: es ? 'Equilibrio institucional Asia/Europa y métricas taker/OI limpias' : 'Balanced institutional flow with clean v5 taker/OI data',
-        bestFor: es ? 'Validar divergencias de Open Interest y flujos en Majors/DeFi.' : 'Validating OI divergences and Majors/DeFi positioning.',
-        coverage: 92,
-        oiDepth: 91,
-        speed: 89,
-      },
-      gate: {
-        name: 'Gate.io USDT',
-        strength: es ? 'Cobertura extensa de long-tail y respaldo automático final' : 'Wide long-tail coverage and reliable final failover',
-        bestFor: es ? 'Respaldo continuo cuando otros venues limitan peticiones.' : 'Continuous availability when primary venues rate-limit.',
-        coverage: 84,
-        oiDepth: 78,
-        speed: 85,
-      },
-    }),
-    [es],
-  );
-
-  const activeVenue = venueDetails[guideVenue];
-
   return (
     <div className="manual">
       {/* Hero Banner */}
       <section className="manual-hero">
         <div className="manual-hero-copy">
-          <p className="arch-kicker">
-            {es ? 'Manual de Usuario · Guía Completa y Conexión Titán' : 'User Manual · Complete Guide & Titán Integration'}
-          </p>
-          <h1>
-            {es
-              ? 'Guía detallada para interpretar el flujo de órdenes, el perfil de volumen y conectar datos con Titán'
-              : 'Comprehensive guide to interpreting order flow, volume profile density, and streaming to Titán'}
-          </h1>
+          <p className="arch-kicker">{es ? 'Manual de usuario' : 'User manual'}</p>
+          <h1>{es ? 'Cómo leer el radar y el perfil de volumen' : 'How to read the radar and the volume profile'}</h1>
           <p className="arch-lead">
             {es
-              ? 'Domina cada sección mediante simuladores dinámicos: desde el flujo en 4 fases, la lectura del Índice de Fuerza de Tendencia (1–100%) y el nuevo Perfil de Volumen por niveles de precio, hasta el protocolo técnico para suministrar los datos recolectados a la mega app Titán.'
-              : 'Master every view with dynamic simulators: from the 4-phase workflow, 1–100% Trend Strength Index, and price-level Volume Profile indicator to the Trading Options matrix and live data bridge feeding the Titán mega app.'}
+              ? 'El radar mira perpetuos USDT de OKX con velas de 5 minutos ya cerradas. Es una herramienta de lectura: no da órdenes ni calcula probabilidades de acierto.'
+              : 'The radar watches OKX USDT perpetuals using closed 5-minute candles. It is a reading tool: it gives no orders and computes no odds of success.'}
           </p>
         </div>
         <div className="manual-hero-side">
-          <div className="manual-stat-row">
-            <div>
-              <span>{es ? 'Módulos interactivos' : 'Interactive modules'}</span>
-              <b className="mono">06</b>
-            </div>
-            <div>
-              <span>{es ? 'Exchanges integrados' : 'Supported venues'}</span>
-              <b className="mono">4 + Deribit</b>
-            </div>
-            <div>
-              <span>{es ? 'Mega app destino' : 'Ecosystem sink'}</span>
-              <b>Titán App</b>
-            </div>
-          </div>
           <button type="button" className="arch-cta" onClick={onOpenBoard}>
             {es ? 'Ir al tablero en vivo →' : 'Open live board →'}
           </button>
@@ -673,7 +481,7 @@ export function UserManual({
                 {es ? 'CONTEXTO ACTUAL DEL TABLERO' : 'CURRENT BOARD CONTEXT'}
               </text>
               <text x="32" y="216" fill={pal.ink} fontSize="12" fontWeight="700" fontFamily={MONO}>
-                {`Window: ${windowId}  ·  Universe: ${universe.toUpperCase()}  ·  Exchange: ${exchange.toUpperCase()}  ·  BTC: ${flow?.benchmark ? signedPct(flow.benchmark.changePct) : '—'}`}
+                {`Window: ${windowId}  ·  Universe: ${universe.toUpperCase()}  ·  OKX  ·  BTC: ${flow?.benchmark ? signedPct(flow.benchmark.changePct) : '—'}`}
               </text>
             </svg>
 
@@ -715,15 +523,15 @@ export function UserManual({
         </div>
       </section>
 
-      {/* Module 02: Interactive Chart, 15m Arrow & Trend Strength Index Simulator */}
+      {/* Module 02: Interactive Chart and 15m Arrow Simulator */}
       <section className="arch-section">
         <div className="arch-sec-head">
           <div>
-            <h2>{es ? '02. Anatomía del gráfico, flecha 15m e Índice de Tendencia (1–100%)' : '02. Chart Anatomy, 15m Arrow & Trend Index (1–100%)'}</h2>
+            <h2>{es ? '02. Anatomía del gráfico y flecha 15m' : '02. Chart Anatomy & 15m Arrow'}</h2>
             <p>
               {es
-                ? 'Explora cómo se combinan las velas de 5m, la zona de entrada OI 15m, la flecha direccional de 15m y los 4 componentes ponderados del Índice de Fuerza.'
-                : 'Explore how 5m candles, the 15m OI entry zone, the 15m directional arrow, and the 4 weighted Trend Index components work together.'}
+                ? 'Explora cómo se combinan las velas de 5m, la zona OI 15m y la flecha direccional de 15m.'
+                : 'Explore how 5m candles, the 15m OI zone and the 15m directional arrow work together.'}
             </p>
           </div>
           <div className="arch-controls-row">
@@ -826,24 +634,6 @@ export function UserManual({
                 </div>
               </div>
 
-              <div className="trend-index manual-lab-index">
-                <div className="trend-index-head">
-                  <div>
-                    <span className="trend-index-kicker">{es ? 'Índice de Fuerza (1–100%)' : 'Trend Strength Index (1–100%)'}</span>
-                    <strong className={`trend-index-regime ${labEval.side}`}>{labEval.regimeText}</strong>
-                  </div>
-                  <span className={`trend-index-score mono ${labEval.side}`}>{labEval.score}%</span>
-                </div>
-                <div className="trend-index-bar">
-                  <span className={labEval.side} style={{ width: `${labEval.score}%` }} />
-                </div>
-                <div className="trend-index-comps">
-                  <span>{labEval.isRange ? (es ? 'Compresión' : 'Tight') : (es ? 'Impulso' : 'Move')} <b className="mono">{labEval.cMove}%</b></span>
-                  <span>OI <b className="mono">{labEval.cOi}%</b></span>
-                  <span>Checks <b className="mono">{labEval.cChk}%</b></span>
-                  <span>15m <b className="mono">{labEval.cShort}%</b></span>
-                </div>
-              </div>
             </div>
           </div>
 
@@ -882,20 +672,10 @@ export function UserManual({
             <div className={`arch-verdict ${labEval.side}`}>
               <div className="arch-verdict-head">
                 <strong>{labEval.buildLabel}</strong>
-                <span className="mono">{labEval.score}%</span>
               </div>
               <p>{labEval.advice}</p>
             </div>
 
-            <div className="manual-explain-list">
-              <strong>{es ? 'Cómo leer los umbrales del Índice (1–100%):' : 'Interpreting Index Thresholds (1–100%):'}</strong>
-              <p>{labEval.scoreBand}</p>
-              <p className="muted">
-                {es
-                  ? 'Ponderación en tendencia: 40% magnitud y rango relativo + 25% convicción de OI nuevo + 25% proporción de checks + 10% alineación de 15m. En activos laterales mide el grado de compresión del rango.'
-                  : 'Trending weights: 40% relative move + 25% fresh OI conviction + 25% checks score + 10% 15m alignment. For rangebound coins it measures price/OI compression tightness.'}
-              </p>
-            </div>
           </div>
         </div>
       </section>
@@ -1088,419 +868,20 @@ export function UserManual({
         </div>
       </section>
 
-      {/* Module 04: Trading Options & R:R Interactive Ladder */}
+      {/* Module 04: what the data is and when it is not current */}
       <section className="arch-section">
         <div className="arch-sec-head">
           <div>
-            <h2>{es ? '04. Cómo operar con «Opciones de Trading por activo» y Riesgo/Beneficio' : '04. Using «Trading Options by Asset» & Risk/Reward'}</h2>
-            <p>
-              {es
-                ? 'Ajusta Stop y Objetivo para entender cómo se calcula el ratio R:R y cuándo elegir Continuación, Ruptura, Rechazo Táctico o Esperar.'
-                : 'Adjust Stop and Target distances to see how the R:R ladder works and when to choose Continuation, Breakout, Tactical Fade, or Wait.'}
-            </p>
-          </div>
-          <div className="arch-controls-row">
-            {(['LONG', 'SHORT', 'WAIT'] as const).map(mode => (
-              <button
-                key={mode}
-                type="button"
-                className={`arch-tab${rrMode === mode ? ' on' : ''}`}
-                onClick={() => setRrMode(mode)}
-              >
-                {mode === 'WAIT' ? (es ? 'ESPERAR (Rango)' : 'WAIT (Range)') : mode}
-              </button>
-            ))}
+            <h2>{es ? '04. Qué datos ves y cuándo no valen' : '04. What the data is and when not to trust it'}</h2>
           </div>
         </div>
-
-        <div className="arch-split">
-          <div className="arch-diagram-box">
-            <svg viewBox="0 0 600 220" className="arch-svg" role="img" aria-label={es ? 'Escalera visual de Riesgo vs Beneficio' : 'Visual Risk to Reward price ladder'}>
-              {(() => {
-                const base = 100;
-                const entryY = 122;
-                const pxPerPct = 13;
-                const rewardH = clamp(targetDistPct * pxPerPct, 18, 86);
-                const riskH = clamp(stopDistPct * pxPerPct, 16, 72);
-                const targetY = rrMode === 'SHORT' ? entryY + rewardH : entryY - rewardH;
-                const stopY = rrMode === 'SHORT' ? entryY - riskH : entryY + riskH;
-                const rewardTop = Math.min(entryY, targetY);
-                const riskTop = Math.min(entryY, stopY);
-
-                return (
-                  <>
-                    <rect x="64" y={rewardTop} width="260" height={Math.abs(targetY - entryY)} fill={pal.bullSoft} stroke={pal.bull} strokeOpacity="0.45" rx="4" />
-                    <text x="194" y={rewardTop + Math.abs(targetY - entryY) / 2 + 4} textAnchor="middle" fill={pal.bullInk} fontSize="11.5" fontWeight="700" fontFamily={MONO}>
-                      {es ? `OBJETIVO (+${targetDistPct.toFixed(1)}%)` : `TARGET (+${targetDistPct.toFixed(1)}%)`}
-                    </text>
-
-                    <rect x="64" y={riskTop} width="260" height={Math.abs(stopY - entryY)} fill={pal.bearSoft} stroke={pal.bear} strokeOpacity="0.45" rx="4" />
-                    <text x="194" y={riskTop + Math.abs(stopY - entryY) / 2 + 4} textAnchor="middle" fill={pal.bearInk} fontSize="11.5" fontWeight="700" fontFamily={MONO}>
-                      {es ? `RIESGO STOP (-${stopDistPct.toFixed(1)}%)` : `STOP RISK (-${stopDistPct.toFixed(1)}%)`}
-                    </text>
-
-                    <line x1="48" y1={entryY} x2="344" y2={entryY} stroke={pal.ink} strokeWidth="2.2" />
-                    <text x="354" y={entryY + 4} fill={pal.ink} fontSize="12" fontWeight="700" fontFamily={MONO}>
-                      {es ? `ENTRADA · ${base.toFixed(1)}` : `ENTRY · ${base.toFixed(1)}`}
-                    </text>
-
-                    <rect x="372" y="34" width="208" height="72" rx="10" fill={pal.panel} stroke={pal.line} />
-                    <text x="388" y="57" fill={pal.muted} fontSize="10.5" fontWeight="700" fontFamily={FONT}>
-                      {es ? 'RATIO RIESGO : BENEFICIO' : 'RISK : REWARD RATIO'}
-                    </text>
-                    <text x="388" y="88" fill={rrRatio >= 1.8 ? pal.bullInk : pal.bearInk} fontSize="24" fontWeight="800" fontFamily={MONO}>
-                      {`1 : ${rrRatio.toFixed(1)}`}
-                    </text>
-
-                    <rect x="372" y="122" width="208" height="68" rx="10" fill={pal.panel} stroke={pal.line} />
-                    <text x="388" y="144" fill={pal.muted} fontSize="10.5" fontWeight="700" fontFamily={FONT}>
-                      {es ? 'EJEMPLO EN VIVO DEL TABLERO' : 'LIVE BOARD EXAMPLE'}
-                    </text>
-                    <text x="388" y="165" fill={pal.ink} fontSize="12.5" fontWeight="700" fontFamily={MONO}>
-                      {sampleAsset ? `${sampleAsset.symbol} · ${price(sampleAsset.price)}` : 'BTC · —'}
-                    </text>
-                    <text x="388" y="180" fill={pal.ink2} fontSize="10.5" fontFamily={MONO}>
-                      {sampleSetup ? `R:R ${sampleSetup.rr} · Fit ${sampleSetup.fitPct}%` : '—'}
-                    </text>
-                  </>
-                );
-              })()}
-            </svg>
-          </div>
-
-          <div className="arch-detail-card">
-            <div className="arch-sliders">
-              <label className="arch-slider">
-                <span>
-                  {es ? 'Distancia al Stop Loss (%)' : 'Stop Loss Distance (%)'}
-                  <b className="mono bear">{stopDistPct.toFixed(1)}%</b>
-                </span>
-                <input type="range" min={0.5} max={5} step={0.1} value={stopDistPct} onChange={e => setStopDistPct(Number(e.target.value))} />
-              </label>
-              <label className="arch-slider">
-                <span>
-                  {es ? 'Distancia al Objetivo S/R (%)' : 'Target Distance (%)'}
-                  <b className="mono bull">{targetDistPct.toFixed(1)}%</b>
-                </span>
-                <input type="range" min={1} max={10} step={0.1} value={targetDistPct} onChange={e => setTargetDistPct(Number(e.target.value))} />
-              </label>
-            </div>
-
-            <div className={`arch-verdict ${rrMode === 'WAIT' ? 'flat' : rrRatio >= 1.8 ? 'bull' : 'bear'}`}>
-              <div className="arch-verdict-head">
-                <strong>{rrMode === 'LONG' ? 'Setup LONG' : rrMode === 'SHORT' ? 'Setup SHORT' : es ? 'Escenario ESPERAR' : 'WAIT Scenario'}</strong>
-                <span className="mono">R:R 1 : {rrRatio.toFixed(1)}</span>
-              </div>
-              <p>{rrVerdict}</p>
-            </div>
-
-            <ul className="arch-bullets">
-              <li>
-                <b>{es ? 'Continuación en Retroceso:' : 'Pullback Continuation:'}</b>{' '}
-                {es
-                  ? 'Escenario principal cuando hay acumulación fresca; busca entrada en la Zona OI de 15m con stop protegido tras el soporte.'
-                  : 'Primary trend setup on fresh build-up; enters near the 15m OI Zone with stop anchored behind structural support.'}
-              </li>
-              <li>
-                <b>{es ? 'Ruptura con Flujo:' : 'Momentum Breakout:'}</b>{' '}
-                {es
-                  ? 'Solo válida tras cierre de vela de 5m/15m fuera del muro S/R acompañado de flecha 15m en la misma dirección.'
-                  : 'Valid only on confirmed 5m/15m closes beyond S/R paired with aligned 15m arrow momentum.'}
-              </li>
-            </ul>
-
-            {sampleAsset && (
-              <div className="arch-picked-note">
-                <span>{es ? 'Inspeccionar ejemplo real:' : 'Inspect live example:'}</span>
-                <button
-                  type="button"
-                  className="arch-inline-link"
-                  onClick={() => {
-                    onInspectAsset(sampleAsset.symbol);
-                    onOpenBoard();
-                  }}
-                >
-                  {sampleAsset.symbol} ({signedPct(sampleAsset.changePct)}) →
-                </button>
-              </div>
-            )}
-          </div>
-        </div>
-      </section>
-
-      {/* Module 05: Multi-Exchange Guide, Funding & Taker Flow */}
-      <section className="arch-section">
-        <div className="arch-sec-head">
-          <div>
-            <h2>{es ? '05. Exchanges, Funding Rate, Compras Taker y Niveles S/R' : '05. Venues, Funding Rate, Taker Flow & S/R Levels'}</h2>
-            <p>
-              {es
-                ? 'Aprende cuándo fijar manualmente Binance, Bybit, OKX o Gate.io, y cómo leer el Funding Rate junto al porcentaje de agresores Taker.'
-                : 'Learn when to lock Binance, Bybit, OKX, or Gate.io manually, and how Funding Rate and Taker Buy Share refine entry timing.'}
-            </p>
-          </div>
-          <div className="arch-controls-row">
-            {(['binance', 'bybit', 'okx', 'gate'] as const).map(v => (
-              <button
-                key={v}
-                type="button"
-                className={`arch-tab${guideVenue === v ? ' on' : ''}`}
-                onClick={() => setGuideVenue(v)}
-              >
-                {v === 'gate' ? 'Gate.io' : v.toUpperCase()}
-              </button>
-            ))}
-          </div>
-        </div>
-
-        <div className="manual-venue-grid">
-          <div className="arch-diagram-box">
-            <div className="manual-bars">
-              {[
-                { label: es ? 'Cobertura Top 80' : 'Top 80 Coverage', val: activeVenue.coverage },
-                { label: es ? 'Profundidad OI / Taker' : 'OI / Taker Depth', val: activeVenue.oiDepth },
-                { label: es ? 'Velocidad de refresco' : 'Refresh Speed', val: activeVenue.speed },
-              ].map(m => (
-                <div key={m.label} className="manual-bar-row">
-                  <div className="manual-bar-lbl">
-                    <span>{m.label}</span>
-                    <b className="mono">{m.val}%</b>
-                  </div>
-                  <div className="trend-index-bar">
-                    <span className="bull" style={{ width: `${m.val}%` }} />
-                  </div>
-                </div>
-              ))}
-            </div>
-            <div className="manual-quick-actions">
-              <span>{es ? 'Activar este exchange ahora:' : 'Switch live feed to this venue:'}</span>
-              <button
-                type="button"
-                className={`arch-tab${exchange === guideVenue ? ' on' : ''}`}
-                onClick={() => onSelectExchange(guideVenue)}
-              >
-                {exchange === guideVenue
-                  ? es ? `✓ ${activeVenue.name} activo` : `✓ ${activeVenue.name} active`
-                  : es ? `Usar ${activeVenue.name}` : `Switch to ${activeVenue.name}`}
-              </button>
-              <button
-                type="button"
-                className={`arch-tab${exchange === 'auto' ? ' on' : ''}`}
-                onClick={() => onSelectExchange('auto')}
-              >
-                Auto
-              </button>
-            </div>
-          </div>
-
-          <aside className="arch-detail-card">
-            <h3>{activeVenue.name}</h3>
-            <p><strong>{activeVenue.strength}</strong></p>
-            <p>{activeVenue.bestFor}</p>
-            <ul className="arch-bullets">
-              <li>
-                <b>Funding Rate:</b>{' '}
-                {es
-                  ? 'Valores > +0.03% indican exceso de largos apalancados (riesgo de barrido bajista); valores negativos (< -0.02%) favorecen squeezes alcistas si entra volumen comprador.'
-                  : 'Readings > +0.03% warn of crowded longs; negative funding (< -0.02%) adds short-squeeze fuel when spot/taker demand flips positive.'}
-              </li>
-              <li>
-                <b>{es ? 'Compras Taker:' : 'Taker Buys:'}</b>{' '}
-                {es
-                  ? 'Por encima del 52% demuestra compradores cruzando el spread a mercado; por debajo del 48% indica presión vendedora dominante.'
-                  : 'Above 52% shows aggressive market buyers lifting asks; below 48% signals dominant sell-side market aggression.'}
-              </li>
-            </ul>
-            <div className="arch-code-ref">
-              <span>{es ? 'Niveles S/R' : 'S/R source'}</span>
-              <code>{es ? 'BTC/ETH: Deribit · Alts: Vol 48h' : 'BTC/ETH: Deribit · Alts: 48h Vol'}</code>
-            </div>
-          </aside>
-        </div>
-      </section>
-
-      {/* Module 06: Titán Mega App Integration Hub */}
-      <section className="arch-section manual-titan-sec">
-        <div className="arch-sec-head">
-          <div>
-            <h2>{es ? '06. Conexión y Suministro de Datos hacia la Mega App Titán' : '06. Live Data Supply to Titán Mega App'}</h2>
-            <p>
-              {es
-                ? 'Esta aplicación funciona como nodo recolector especializado dentro del ecosistema Titán, entregando automáticamente en tiempo real las lecturas de Order Flow, Perfil de Volumen, Índice 1–100% y Opciones de Trading.'
-                : 'This module runs as a dedicated Order Flow collector inside the Titán ecosystem, streaming live readings, 1–100% Trend Strength, and Trading Options across three synced integration channels.'}
-            </p>
-          </div>
-          <div className="arch-controls-row">
-            {([
-              { id: 'rest', label: 'REST JSON (/api/titan/feed)' },
-              { id: 'postmessage', label: 'Iframe postMessage' },
-              { id: 'broadcast', label: 'BroadcastChannel' },
-            ] as const).map(c => (
-              <button
-                key={c.id}
-                type="button"
-                className={`arch-tab${titanChannel === c.id ? ' on' : ''}`}
-                onClick={() => setTitanChannel(c.id)}
-              >
-                {c.label}
-              </button>
-            ))}
-          </div>
-        </div>
-
-        <div className="arch-split">
-          <div className="arch-diagram-box">
-            <svg viewBox="0 0 700 220" className="arch-svg" role="img" aria-label={es ? 'Flujo de datos hacia Titán' : 'Data pipeline into Titán'}>
-              <defs>
-                <marker id="titan-arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
-                  <path d="M 0 1 L 10 5 L 0 9 z" fill={pal.bullLine} />
-                </marker>
-              </defs>
-
-              <rect x="16" y="48" width="176" height="124" rx="12" fill={pal.panel} stroke={pal.line} />
-              <text x="30" y="74" fill={pal.muted} fontSize="10" fontWeight="700" fontFamily={MONO}>EXCHANGES + DERIBIT</text>
-              <text x="30" y="96" fill={pal.ink} fontSize="13.5" fontWeight="700" fontFamily={FONT}>Crypto Order Flow</text>
-              <text x="30" y="118" fill={pal.ink2} fontSize="11" fontFamily={MONO}>5m Velas · OI · Taker</text>
-              <text x="30" y="136" fill={pal.ink2} fontSize="11" fontFamily={MONO}>Índice 1–100% · R:R</text>
-              <text x="30" y="156" fill={pal.bullInk} fontSize="10.5" fontWeight="700" fontFamily={MONO}>
-                {flow ? `${flow.assets.length} ${es ? 'activos listos' : 'assets ready'}` : 'Loading...'}
-              </text>
-
-              {[
-                { id: 'rest' as const, y: 26, title: 'GET /api/titan/feed', sub: 'Pull JSON + ETag 304' },
-                { id: 'postmessage' as const, y: 88, title: 'window.postMessage', sub: TITAN_MSG_TYPE },
-                { id: 'broadcast' as const, y: 150, title: 'BroadcastChannel', sub: TITAN_CHANNEL },
-              ].map(ch => {
-                const active = titanChannel === ch.id;
-                const cy = ch.y + 22;
-                return (
-                  <g key={ch.id} onClick={() => setTitanChannel(ch.id)} style={{ cursor: 'pointer' }}>
-                    <path d={`M 192 110 C 228 110, 228 ${cy}, 264 ${cy}`} fill="none" stroke={active ? pal.bullLine : pal.line} strokeWidth={active ? 2.2 : 1.3} />
-                    <path d={`M 454 ${cy} C 482 ${cy}, 484 110, 514 110`} fill="none" stroke={active ? pal.bullLine : pal.line} strokeWidth={active ? 2.2 : 1.3} markerEnd={active ? 'url(#titan-arrow)' : undefined} />
-                    {active && (
-                      <circle r="3.8" fill={pal.bullLine}>
-                        <animateMotion dur="1.5s" repeatCount="indefinite" path={`M 192 110 C 228 110, 228 ${cy}, 264 ${cy} L 454 ${cy} C 482 ${cy}, 484 110, 514 110`} />
-                      </circle>
-                    )}
-                    <rect x="266" y={ch.y} width="188" height="44" rx="9" fill={active ? pal.bullSoft : pal.panel} stroke={active ? pal.bull : pal.line} strokeWidth={active ? 1.8 : 1} />
-                    <text x="278" y={ch.y + 19} fill={active ? pal.bullInk : pal.ink} fontSize="11.5" fontWeight="700" fontFamily={MONO}>{ch.title}</text>
-                    <text x="278" y={ch.y + 34} fill={pal.muted} fontSize="10" fontFamily={MONO}>{ch.sub}</text>
-                  </g>
-                );
-              })}
-
-              <rect x="518" y="42" width="166" height="136" rx="12" fill={pal.panel} stroke={pal.ink} strokeWidth="1.8" />
-              <text x="532" y="68" fill={pal.bullInk} fontSize="10.5" fontWeight="700" fontFamily={MONO}>MEGA APP DESTINO</text>
-              <text x="532" y="92" fill={pal.ink} fontSize="18" fontWeight="800" fontFamily={FONT}>Titán</text>
-              <text x="532" y="116" fill={pal.ink2} fontSize="11" fontFamily={FONT}>
-                {es ? 'Consume en tiempo real:' : 'Consumes in real time:'}
-              </text>
-              <text x="532" y="136" fill={pal.muted} fontSize="10" fontFamily={MONO}>• marketPulse &amp; regime</text>
-              <text x="532" y="152" fill={pal.muted} fontSize="10" fontFamily={MONO}>• trendIndex (1–100%)</text>
-              <text x="532" y="168" fill={pal.muted} fontSize="10" fontFamily={MONO}>• tradingOptions[]</text>
-            </svg>
-
-            <div className="manual-titan-controls">
-              <label className="trading-picker">
-                <span>{es ? 'Filtrar payload' : 'Filter payload'}</span>
-                <select
-                  className="trading-select"
-                  value={titanSymbol}
-                  onChange={e => setTitanSymbol(e.target.value)}
-                >
-                  <option value="">{es ? `Todos (${flow?.assets.length ?? 0} activos)` : `All (${flow?.assets.length ?? 0} assets)`}</option>
-                  {flow?.assets.map(a => (
-                    <option key={a.symbol} value={a.symbol}>
-                      {a.symbol} · {a.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
-
-              <div className="manual-titan-btns">
-                <button type="button" className="arch-cta" disabled={!titanPayload} onClick={handleDispatchTitan}>
-                  <Send size={14} aria-hidden="true" />
-                  {es ? `Emitir a Titán (${dispatchCount})` : `Push to Titán (${dispatchCount})`}
-                </button>
-                <button
-                  type="button"
-                  className="btn manual-copy-btn"
-                  onClick={() =>
-                    handleCopy(
-                      apiEndpointUrl,
-                      es ? 'URL del feed para Titán copiada.' : 'Titán feed URL copied.',
-                    )
-                  }
-                >
-                  <Copy size={13} aria-hidden="true" />
-                  {es ? 'Copiar URL API' : 'Copy API URL'}
-                </button>
-                <button
-                  type="button"
-                  className="btn manual-copy-btn"
-                  disabled={!titanPayload}
-                  onClick={() =>
-                    titanPayload &&
-                    handleCopy(
-                      JSON.stringify(titanPayload, null, 2),
-                      es ? 'JSON completo de Titán copiado.' : 'Full Titán JSON copied.',
-                    )
-                  }
-                >
-                  <Copy size={13} aria-hidden="true" />
-                  {es ? 'Copiar JSON vivo' : 'Copy Live JSON'}
-                </button>
-              </div>
-            </div>
-
-            {lastDispatchInfo && (
-              <div className="manual-dispatch-log mono">
-                <Radio size={13} aria-hidden="true" />
-                <span>{lastDispatchInfo}</span>
-              </div>
-            )}
-          </div>
-
-          <aside className="arch-detail-card">
-            <div className="arch-detail-meta">
-              <span>{es ? 'Contrato Titán' : 'Titán Contract'}</span>
-              <span aria-hidden="true">·</span>
-              <span>titan.crypto.orderflow.v1</span>
-            </div>
-            <h3>
-              {titanChannel === 'rest'
-                ? es ? 'Sincronización HTTP REST' : 'HTTP REST Polling'
-                : titanChannel === 'postmessage'
-                  ? es ? 'Embebido en Titán (Iframe)' : 'Embedded inside Titán (Iframe)'
-                  : es ? 'Canal multi-pestaña en navegador' : 'Cross-Tab BroadcastChannel'}
-            </h3>
-            <p>
-              {titanChannel === 'rest'
-                ? es
-                  ? 'Titán puede consultar /api/titan/feed cada 30–60s enviando la cabecera If-None-Match para recibir 304 Not Modified cuando no haya velas nuevas.'
-                  : 'Titán can poll /api/titan/feed every 30–60s with If-None-Match to get lightweight 304 responses between candle refreshes.'
-                : titanChannel === 'postmessage'
-                  ? es
-                    ? 'Cuando esta app se carga dentro de Titán, emite automáticamente eventos TITAN_ORDERFLOW_FEED a window.parent y responde al instante cuando Titán envía TITAN_REQUEST_SYNC.'
-                    : 'When mounted inside Titán, this module emits TITAN_ORDERFLOW_FEED messages to window.parent and replies immediately to TITAN_REQUEST_SYNC.'
-                  : es
-                    ? 'Si Titán corre en otra pestaña del mismo origen, suscribirse a BroadcastChannel("titan:orderflow") entrega actualizaciones automáticas en cada refresco del mercado.'
-                    : 'If Titán runs in another tab on the same origin, subscribing to BroadcastChannel("titan:orderflow") delivers instant push updates.'}
-            </p>
-            <ul className="arch-bullets">
-              <li><b>marketPulse:</b> {es ? 'Conteo total de alcistas, bajistas, rango, retorno de BTC y sector líder/rezagado.' : 'Breadth counts, BTC benchmark % change, and top/bottom sectors.'}</li>
-              <li><b>trendIndex + buildUp:</b> {es ? 'Índice 1–100%, desglose de impulso/OI/checks/15m y régimen de contratos nuevos.' : '1–100% score, component weights, and fresh OI build-up classification.'}</li>
-              <li><b>levels + tradingOptions[]:</b> {es ? 'Soportes, resistencias, zona OI 15m y 3 escenarios listos (entrada, stop, objetivo y R:R).' : 'S/R levels, 15m OI zone, and 3 actionable setups with entry/stop/target/R:R.'}</li>
-            </ul>
-            <div className="manual-json-box">
-              <div className="manual-json-head">
-                <span>{es ? 'Vista previa del paquete vivo' : 'Live payload preview'}</span>
-                <code>{apiEndpointUrl.replace(/^https?:\/\/[^/]+/, '')}</code>
-              </div>
-              <pre className="manual-json-pre">{previewJson || (es ? 'Esperando snapshot del mercado...' : 'Waiting for live market snapshot...')}</pre>
-            </div>
-          </aside>
-        </div>
+        <ul className="arch-bullets">
+          <li>{es ? 'Solo perpetuos USDT de OKX; opciones de BTC y ETH de Deribit. No hay datos de demostración.' : 'OKX USDT perpetuals only; BTC and ETH options from Deribit. There is no demo data.'}</li>
+          <li>{es ? 'Solo velas de 5 minutos cerradas: la lectura va hasta el último cierre.' : 'Closed 5-minute candles only: readings run up to the last close.'}</li>
+          <li>{es ? 'Una moneda sin datos nuevos durante 4 minutos, o con más de 2 velas de retraso, sale del tablero y se nombra en la barra de estado.' : 'A coin with no fresh data for 4 minutes, or more than 2 candles behind, leaves the board and is named in the status bar.'}</li>
+          <li>{es ? 'Sin conexión, lo último que había se muestra en gris con su hora. No lo uses como dato actual.' : 'With no connection, the last data is shown greyed out with its time. Do not use it as current.'}</li>
+          <li>{es ? 'El volumen agresor y el open interest necesitan cubrir la ventana; si no, se indica «sin dato».' : 'Taker volume and open interest must cover the window; otherwise it says there is no data.'}</li>
+        </ul>
       </section>
     </div>
   );

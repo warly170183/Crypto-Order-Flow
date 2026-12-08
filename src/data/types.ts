@@ -1,4 +1,4 @@
-/** One 5-minute bar. `tb` is the volume bought by aggressive buyers (taker buy), where the venue reports it. */
+/** One closed 5-minute bar. `v` is volume in base units. */
 export interface Candle {
   t: number;
   o: number;
@@ -6,13 +6,19 @@ export interface Candle {
   l: number;
   c: number;
   v: number;
-  tb?: number;
 }
 
-/** Open interest at a moment, in contracts / base units (what the % change is read from). */
+/** Open interest at a moment, in base units (what the % change is read from). */
 export interface OIPoint {
   t: number;
   oi: number;
+}
+
+/** Aggressive (market) volume in one period that starts at `t`. Only the ratio is used. */
+export interface TakerPoint {
+  t: number;
+  buy: number;
+  sell: number;
 }
 
 /** Open interest by strike: [strike, call OI, put OI]. */
@@ -27,31 +33,39 @@ export interface OptionsBook {
 
 export interface AssetSeries {
   symbol: string;
-  /** Exchange symbol, when it differs from the display symbol (e.g. 1000PEPEUSDT). */
-  venueSymbol?: string;
+  /** OKX instrument, e.g. BTC-USDT-SWAP. */
+  instId: string;
+  /** Position in the 24h turnover ranking, 0 = most traded. */
+  volumeRank: number;
   name: string;
   sector: string;
   candles: Candle[];
-  /** Perpetual open interest through the session. */
-  oi?: OIPoint[];
+  oi: OIPoint[];
+  taker5m: TakerPoint[];
+  taker15m: TakerPoint[];
   /** Latest open interest in USD. */
-  oiUsd?: number | null;
+  oiUsd: number | null;
   /** Latest funding rate, as a fraction per interval. */
-  funding?: number | null;
+  funding: number | null;
   options?: OptionsBook | null;
+  /** When the candles were last fetched successfully. */
+  updatedAt: number;
 }
 
 export type MarketId = 'crypto';
 
 export interface MarketData {
   market: MarketId;
-  /** Shown in the status line: "Binance perps", "Demo market", … */
   source: string;
-  /** true while the data follows the clock; false for a replay or a saved session. */
+  /** false when nothing could be refreshed: the data shown is old. */
   live: boolean;
-  /** e.g. "simulated prices" */
   note?: string;
+  /** End of the last closed 5-minute bar the board is read at. */
   asOf: number;
   benchmark: string;
   assets: AssetSeries[];
+  /** Symbols picked but not loaded yet. */
+  pending: string[];
+  /** Symbols left off the board because their data is old. */
+  stale: string[];
 }

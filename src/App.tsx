@@ -1,20 +1,17 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { toPng } from 'html-to-image';
 import { BRAND } from './config';
-import type { Exchange } from './data/crypto';
 import { useMarket, type MarketState } from './hooks/useMarket';
 import { fill } from './i18n/lang';
 import { useI18n } from './i18n/LocaleContext';
-import { explainReason, namedSource, pick } from './i18n/display';
+import { namedSource, pick } from './i18n/display';
 import { buildFlow, WINDOWS, type Flow, type WindowId } from './model/flow';
 import { boardText } from './model/report';
-import { buildTitanPayload, publishToTitan, TITAN_SYNC_REQ } from './model/titan';
 import { selectUniverse, UNIVERSES, universeDef, type UniverseId } from './model/universe';
 import { Architecture } from './ui/Architecture';
-import { AssetDropdown, SelectedAssetPanel, TradingOptionsSection } from './ui/AssetSelect';
+import { AssetDropdown, SelectedAssetPanel } from './ui/AssetSelect';
 import { Board } from './ui/Board';
 import { Detail } from './ui/Detail';
-import { MobileBoard } from './ui/MobileBoard';
 import { Search } from './ui/Search';
 import { UserManual } from './ui/UserManual';
 import { H, W } from './ui/geometry';
@@ -29,32 +26,18 @@ const write = (key: string, value: string) => {
   try { localStorage.setItem(key, value); } catch { /* private mode */ }
 };
 
-const EXCHANGES: Array<Exchange | 'auto'> = ['auto', 'binance', 'bybit', 'okx', 'gate'];
-
 function initial() {
   const q = new URLSearchParams(location.search);
   const win = q.get('w') ?? read('gof.window.crypto');
   const uni = q.get('u') ?? read('gof.universe.crypto');
-  const exRaw = q.get('exchange') ?? read('gof.exchange');
-  const exchange: Exchange | 'auto' = exRaw && EXCHANGES.includes(exRaw as Exchange | 'auto') ? (exRaw as Exchange | 'auto') : 'auto';
   const t = q.get('theme') ?? read('gof.theme');
   const v = q.get('view');
   const view: 'board' | 'arch' | 'manual' = v === 'arch' ? 'arch' : v === 'manual' ? 'manual' : 'board';
   const theme: Theme = t === 'dark' || t === 'light' ? t : matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
-  return { win, uni, exchange, theme, view };
+  return { win, uni, theme, view };
 }
 
 const pickWindow = (w: string | null): WindowId => (WINDOWS.some(x => x.id === w) ? (w as WindowId) : WINDOWS[0].id);
-
-function useWide(min = 820) {
-  const [wide, setWide] = useState(() => innerWidth >= min);
-  useEffect(() => {
-    const on = () => setWide(innerWidth >= min);
-    addEventListener('resize', on);
-    return () => removeEventListener('resize', on);
-  }, [min]);
-  return wide;
-}
 
 function useNow(ms = 30_000) {
   const [now, setNow] = useState(Date.now());
@@ -70,7 +53,6 @@ export function App() {
   const init = useMemo(initial, []);
   const [windowId, setWindowId] = useState<WindowId>(() => pickWindow(init.win));
   const [universe, setUniverse] = useState<UniverseId>(() => universeDef(init.uni).id);
-  const [exchange, setExchange] = useState<Exchange | 'auto'>(init.exchange);
   const [view, setView] = useState<'board' | 'arch' | 'manual'>(init.view);
   const [theme, setTheme] = useState<Theme>(init.theme);
   const [hover, setHover] = useState<string | null>(null);
@@ -79,9 +61,8 @@ export function App() {
   const [pinned, setPinned] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
-  const wide = useWide();
   const now = useNow();
-  const state = useMarket(exchange);
+  const state = useMarket();
 
   useLayoutEffect(() => {
     applyTheme(theme);
@@ -91,8 +72,7 @@ export function App() {
   useEffect(() => {
     write('gof.window.crypto', windowId);
     write('gof.universe.crypto', universe);
-    write('gof.exchange', exchange);
-  }, [windowId, universe, exchange]);
+  }, [windowId, universe]);
 
   useEffect(() => {
     if (!toast) return;
@@ -133,27 +113,6 @@ export function App() {
     [flow, view],
   );
 
-  // Automatic live stream bridge to Titán Mega App
-  useEffect(() => {
-    if (!flow) return;
-    const emit = () => {
-      const payload = buildTitanPayload(flow, {
-        exchangeMode: exchange,
-        universe: universeDef(universe).label,
-        lang,
-      });
-      publishToTitan(payload);
-    };
-    emit();
-    const onMessage = (e: MessageEvent) => {
-      if (e.data && typeof e.data === 'object' && (e.data as { type?: string }).type === TITAN_SYNC_REQ) {
-        emit();
-      }
-    };
-    window.addEventListener('message', onMessage);
-    return () => window.removeEventListener('message', onMessage);
-  }, [flow, exchange, universe, lang]);
-
   const stageRef = useRef<HTMLDivElement>(null);
   const frameRef = useRef<HTMLDivElement>(null);
   const [scale, setScale] = useState(1);
@@ -166,7 +125,7 @@ export function App() {
     const ro = new ResizeObserver(fit);
     ro.observe(el);
     return () => ro.disconnect();
-  }, [wide, flow != null]);
+  }, [view, flow != null]);
 
   const saveImage = useCallback(async () => {
     if (!frameRef.current) return;
@@ -207,7 +166,7 @@ export function App() {
 
   return (
     <PaletteContext.Provider value={PALETTES[theme]}>
-      <div className="app">
+      <div className={`app${state.down || state.status?.phase === 'offline' ? ' old-data' : ''}`}>
         <header className="topbar">
           <a className="brand" href={BRAND.repoUrl} target="_blank" rel="noreferrer">
             <Logo />
@@ -254,12 +213,12 @@ export function App() {
           <div className="actions">
             {allFlow && <AssetDropdown assets={allFlow.assets} selected={selected} onSelect={selectSymbol} />}
             {flow && <Search assets={state.data?.assets ?? []} onPick={pickSymbol} />}
-            {wide && view === 'board' && (
+            {view === 'board' && (
               <button className="btn" onClick={copyForAi} disabled={!flow} title={m.copyAiTitle}>
                 {m.copyAi}
               </button>
             )}
-            {wide && view === 'board' && (
+            {view === 'board' && (
               <button className="btn" onClick={saveImage} disabled={!flow || busy === 'image'}>
                 {busy === 'image' ? m.saving : m.saveImage}
               </button>
@@ -277,7 +236,7 @@ export function App() {
             </button>
           </div>
         </header>
-        <StatusBar state={state} now={now} exchange={exchange} onExchange={setExchange} />
+        <StatusBar state={state} now={now} />
         <main>
           {view === 'arch' ? (
             <Architecture
@@ -291,12 +250,10 @@ export function App() {
           ) : view === 'manual' ? (
             <UserManual
               flow={flow}
-              exchange={exchange}
               windowId={windowId}
               universe={universe}
               onSelectWindow={setWindowId}
               onSelectUniverse={setUniverse}
-              onSelectExchange={setExchange}
               onInspectAsset={selectSymbol}
               onOpenBoard={() => {
                 setView('board');
@@ -315,7 +272,7 @@ export function App() {
                   onOpenDetail={() => setPinned(selectedAsset.symbol)}
                 />
               )}
-              {flow && wide && (
+              {flow && (
                 <div className="stage" ref={stageRef} style={{ height: (H + 92) * scale }}>
                   <div className="scaler" style={{ transform: `scale(${scale})`, width: W + 48 }}>
                     <div className="frame" ref={frameRef}>
@@ -334,15 +291,6 @@ export function App() {
                     </div>
                   </div>
                 </div>
-              )}
-              {flow && !wide && <MobileBoard flow={flow} hot={hover ?? selected ?? pinned} onPick={setPinned} />}
-              {flow && (
-                <TradingOptionsSection
-                  flow={flow}
-                  assets={allFlow?.assets ?? flow.assets}
-                  activeSymbol={selectedAsset?.symbol ?? null}
-                  onSelectSymbol={selectSymbol}
-                />
               )}
               {flow && <ChartGuide />}
             </>
@@ -411,111 +359,46 @@ function ChartGuide() {
   );
 }
 
-function ExchangePicker({ exchange, onExchange }: { exchange: Exchange | 'auto'; onExchange: (ex: Exchange | 'auto') => void }) {
-  const { m } = useI18n();
-  return (
-    <label className="venue-wrap">
-      <span>{m.exchangeLabel}</span>
-      <select
-        className="venue-select"
-        value={exchange}
-        aria-label={m.exchangeLabel}
-        onChange={e => onExchange(e.target.value as Exchange | 'auto')}
-      >
-        <option value="auto">{m.exchangeAuto}</option>
-        <option value="binance">Binance</option>
-        <option value="bybit">Bybit</option>
-        <option value="okx">OKX</option>
-        <option value="gate">Gate.io</option>
-      </select>
-    </label>
-  );
-}
-
-function StatusBar({
-  state,
-  now,
-  exchange,
-  onExchange,
-}: {
-  state: MarketState;
-  now: number;
-  exchange: Exchange | 'auto';
-  onExchange: (ex: Exchange | 'auto') => void;
-}) {
+function StatusBar({ state, now }: { state: MarketState; now: number }) {
   const { lang, m } = useI18n();
-  if (state.fallback) {
-    const msg =
-      state.via === 'demo' && state.fallback === 'no local server' ? (
-        <>
-          {m.demoNoServerLead}
-          <b>{m.demoTitle}</b>
-          {m.demoNoServerMid}
-          {m.demoNoServerTail}
-          <code>npm start</code>
-          {m.demoNoServerEnd}
-        </>
-      ) : state.fallback === 'demo requested' ? (
-        <>
-          {m.demoAskedLead}
-          <b>{m.demoTitle}</b>
-          {m.demoAskedMid}
-          <code>?demo</code>
-          {m.demoAskedEnd}
-        </>
-      ) : (
-        <>
-          {m.demoFailLead}
-          <b>{m.demoTitle}</b>
-          {m.demoFailMid}
-          {explainReason(state.fallback, m, lang)}
-          {m.demoFailEnd}
-        </>
-      );
+  const { data, status, down } = state;
+  const time = (t: number) => new Date(t).toLocaleTimeString(lang, { hour: '2-digit', minute: '2-digit' });
+  const ago = status?.lastRefresh ? Math.max(0, Math.round((now - status.lastRefresh) / 60_000)) : null;
+  const updated = ago == null ? '' : ago < 1 ? m.updatedNow : fill(m.updatedMin, { min: ago });
+  // Anything short of fresh data is said in words and never shown as "Live".
+  const problem = down
+    ? data ? fill(m.engineDownData, { time: time(data.asOf) }) : m.engineDown
+    : status?.phase === 'offline'
+      ? fill(m.offlineData, { time: data ? time(data.asOf) : '—' })
+      : status?.phase === 'error'
+        ? fill(m.okxError, { error: status.message ?? '' })
+        : null;
+  if (problem) {
     return (
-      <div className="statusbar demo">
-        <span>{msg}</span>
-        <span className="status-right">
-          <ExchangePicker exchange={exchange} onExchange={onExchange} />
-        </span>
+      <div className="statusbar alert" role="alert">
+        <span className="dot" />
+        <b>{m.noLive}</b>
+        <span>{problem}</span>
       </div>
     );
   }
-  if (!state.data) {
+  if (!data || !status) {
     return (
       <div className="statusbar closed">
         <span className="dot" />
-        <span>{state.status?.phase === 'loading' ? m.loadingCrypto : m.loadingConnect}</span>
-        <span className="status-right">
-          <ExchangePicker exchange={exchange} onExchange={onExchange} />
-        </span>
+        <span>{status ? m.loadingCrypto : m.loadingConnect}</span>
       </div>
     );
   }
-  if (state.status?.mode === 'demo') {
-    return (
-      <div className="statusbar demo">
-        <span>
-          {m.demoRunLead}
-          <b>{m.demoTitle}</b>
-          {m.demoRunMid}
-          <code>npm start</code>
-          {m.demoRunEnd}
-        </span>
-      </div>
-    );
-  }
-  const d = state.data;
-  const ago = state.updatedAt ? Math.max(0, Math.round((now - (state.status?.lastRefresh ?? state.updatedAt)) / 60_000)) : null;
-  const updated = ago == null ? '' : ago < 1 ? m.updatedNow : fill(m.updatedMin, { min: ago });
   return (
     <div className="statusbar open">
       <span className="dot" />
       <b>{m.live}</b>
-      <span>{fill(m.cryptoLine, { source: namedSource(d.source, m, lang), count: d.assets.length })}</span>
+      <span>{fill(m.cryptoLine, { source: namedSource(data.source, m, lang), count: data.assets.length })}</span>
+      {data.pending.length > 0 && <span>{fill(m.pendingCount, { count: data.pending.length })}</span>}
+      {data.stale.length > 0 && <span className="warn">{fill(m.staleList, { list: data.stale.join(', ') })}</span>}
       <span className="status-right">
         <span className="muted">{updated}</span>
-        <ExchangePicker exchange={exchange} onExchange={onExchange} />
       </span>
     </div>
   );
@@ -527,7 +410,7 @@ function Loading({ state }: { state: MarketState }) {
   return (
     <div className="loading">
       <div className="spinner" />
-      <p>{s?.phase === 'loading' ? m.loadingCrypto : m.loadingConnect}</p>
+      <p>{s ? m.loadingCrypto : m.loadingConnect}</p>
     </div>
   );
 }

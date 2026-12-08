@@ -1,20 +1,23 @@
+import { spawn } from 'node:child_process';
 import { createReadStream, existsSync, statSync } from 'node:fs';
-import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { extname, join, normalize, resolve, sep } from 'node:path';
 import { gzipSync } from 'node:zlib';
-import { handleApi } from './api';
-import { loadConfig, ROOT } from './config';
-import { Store } from './store';
+import { APP_ID, VERSION, handleApi } from './api';
+import { localHost } from './guard';
+import { Radar } from './radar';
 
-const VERSION = '2.0.0';
+const ROOT = resolve(import.meta.dirname, '..');
+const HOST = '127.0.0.1';
+const FIRST_PORT = 4350;
+const PORTS = 10;
 const args = new Set(process.argv.slice(2));
 const dev = args.has('--dev');
-const cfg = loadConfig();
-if (args.has('--demo')) cfg.demo = true;
 
 const log = (msg: string) => console.log(`[${new Date().toTimeString().slice(0, 8)}] ${msg}`);
-const store = new Store(cfg, log);
+const radar = new Radar({ log });
 const dist = resolve(ROOT, 'dist');
+let port = FIRST_PORT;
 
 const TYPES: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
@@ -41,20 +44,15 @@ function send(req: IncomingMessage, res: ServerResponse, status: number, body: s
   res.end(payload);
 }
 
-async function onApi(req: IncomingMessage, res: ServerResponse, url: URL) {
-  const cors = { 'access-control-allow-origin': '*', 'cache-control': 'no-cache' };
-  if (req.method === 'OPTIONS') {
-    res.writeHead(204, { ...cors, 'access-control-allow-methods': 'GET', 'access-control-allow-headers': '*' });
-    res.end();
-    return;
-  }
+function onApi(req: IncomingMessage, res: ServerResponse, url: URL) {
+  const base = { 'cache-control': 'no-cache' };
   if (req.method !== 'GET' && req.method !== 'HEAD') {
-    send(req, res, 405, JSON.stringify({ error: 'only GET' }), TYPES['.json'], cors);
+    send(req, res, 405, JSON.stringify({ error: 'only GET' }), TYPES['.json'], base);
     return;
   }
   try {
-    const r = handleApi(url.pathname, url.searchParams, store, req.headers['if-none-match']);
-    const headers: Record<string, string> = { ...cors, ...(r.etag ? { etag: r.etag } : {}) };
+    const r = handleApi(url.pathname, url.searchParams, radar, req.headers['if-none-match']);
+    const headers: Record<string, string> = { ...base, ...(r.etag ? { etag: r.etag } : {}) };
     if (r.status === 304) {
       res.writeHead(304, headers);
       res.end();
@@ -64,7 +62,7 @@ async function onApi(req: IncomingMessage, res: ServerResponse, url: URL) {
     else send(req, res, r.status, JSON.stringify(r.body, null, url.searchParams.has('pretty') ? 2 : 0), TYPES['.json'], headers);
   } catch (e) {
     log(`API error on ${url.pathname}: ${e instanceof Error ? e.stack : e}`);
-    send(req, res, 500, JSON.stringify({ error: 'something went wrong; see the server log' }), TYPES['.json'], cors);
+    send(req, res, 500, JSON.stringify({ error: 'something went wrong; see the server log' }), TYPES['.json'], base);
   }
 }
 
@@ -95,19 +93,50 @@ function onStatic(req: IncomingMessage, res: ServerResponse, url: URL) {
   createReadStream(path).on('error', () => res.destroy()).pipe(res);
 }
 
+/** The address of a copy of this app that is already running, if any. */
+async function running(): Promise<string | null> {
+  const found = await Promise.all(
+    Array.from({ length: PORTS }, async (_, i) => {
+      const url = `http://${HOST}:${FIRST_PORT + i}`;
+      try {
+        const res = await fetch(`${url}/api/health`, { signal: AbortSignal.timeout(1500) });
+        return ((await res.json()) as { appId?: string }).appId === APP_ID ? url : null;
+      } catch {
+        return null;
+      }
+    }),
+  );
+  return found.find(u => u != null) ?? null;
+}
+
+function openBrowser(url: string) {
+  if (!args.has('--open')) return;
+  const [cmd, rest] = process.platform === 'win32' ? ['cmd', ['/c', 'start', '', url]] : [process.platform === 'darwin' ? 'open' : 'xdg-open', [url]];
+  spawn(cmd as string, rest as string[], { detached: true, stdio: 'ignore' }).on('error', () => {}).unref();
+}
+
+const listen = (server: Server, at: number) =>
+  new Promise<boolean>((ok, fail) => {
+    const onError = (e: NodeJS.ErrnoException) => (e.code === 'EADDRINUSE' || e.code === 'EACCES' ? ok(false) : fail(e));
+    server.once('error', onError);
+    server.listen(at, HOST, () => {
+      server.off('error', onError);
+      ok(true);
+    });
+  });
+
 async function main() {
+  const already = await running();
+  if (already) {
+    console.log(`\n  Crypto Order Flow is already running at ${already}\n`);
+    openBrowser(already);
+    return;
+  }
+
   let vite: { middlewares: (req: IncomingMessage, res: ServerResponse, next: () => void) => void; close: () => Promise<void> } | null = null;
   if (dev) {
     const { createServer: createVite } = await import('vite');
-    vite = await createVite({
-      root: ROOT,
-      server: {
-        middlewareMode: true,
-        hmr: process.env.DISABLE_HMR !== 'true',
-        watch: process.env.DISABLE_HMR === 'true' ? null : {},
-      },
-      appType: 'spa',
-    });
+    vite = await createVite({ root: ROOT, server: { middlewareMode: true }, appType: 'spa' });
   } else if (!existsSync(join(dist, 'index.html'))) {
     console.error('\nThe board has not been built yet. Run: npm run build\n');
     process.exit(1);
@@ -115,9 +144,13 @@ async function main() {
 
   const server = createServer((req, res) => {
     try {
+      if (!localHost(req.headers.host, port)) {
+        send(req, res, 403, 'Forbidden', TYPES['.txt']);
+        return;
+      }
       const url = new URL(req.url ?? '/', 'http://localhost');
       if (url.pathname === '/api' || url.pathname.startsWith('/api/')) {
-        void onApi(req, res, url);
+        onApi(req, res, url);
         return;
       }
       if (vite) {
@@ -135,27 +168,20 @@ async function main() {
     }
   });
 
-  server.on('error', (e: NodeJS.ErrnoException) => {
-    if (e.code === 'EADDRINUSE') console.error(`\nPort ${cfg.port} is already in use.\n`);
-    else console.error(e);
-    process.exit(1);
-  });
+  while (!(await listen(server, port))) {
+    if (++port >= FIRST_PORT + PORTS) {
+      console.error(`\nPorts ${FIRST_PORT} to ${port - 1} are all in use.\n`);
+      process.exit(1);
+    }
+  }
 
-  server.listen(cfg.port, cfg.host, () => {
-    const shown = cfg.host === '0.0.0.0' || cfg.host === '::' || cfg.host === '127.0.0.1' ? 'localhost' : cfg.host;
-    const link = `http://${shown}:${cfg.port}`;
-    console.log('');
-    console.log(`  Crypto Order Flow ${VERSION}${dev ? ' (dev)' : ''}`);
-    console.log(`  Board  →  ${link}`);
-    console.log(`  API    →  ${link}/api`);
-    console.log(`  Data   →  ${cfg.demo ? 'demo crypto market (simulated)' : 'crypto perpetuals'}`);
-    console.log('');
-  });
-
-  await store.start();
+  const link = `http://${HOST}:${port}`;
+  console.log(`\n  Crypto Order Flow ${VERSION}${dev ? ' (dev)' : ''}\n  ${link}\n  Close this window to stop it.\n`);
+  radar.start();
+  openBrowser(link);
 
   const shutdown = async () => {
-    store.stop();
+    radar.stop();
     await vite?.close();
     server.close();
     process.exit(0);

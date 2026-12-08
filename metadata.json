@@ -1,6 +1,0 @@
-{
-  "name": "Crypto Order Flow",
-  "description": "Live order-flow board for crypto perpetual futures: every top perp on one screen, bulls above zero, bears below, with OI build-up, conviction checks, and support/resistance levels.",
-  "requestFramePermissions": [],
-  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
-}

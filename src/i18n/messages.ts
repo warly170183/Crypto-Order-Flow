@@ -36,25 +36,16 @@ export interface Messages {
   toastCopied: string;
   toastClipboard: string;
   hint: string;
-  demoTitle: string;
-  demoNoServerLead: string;
-  demoNoServerMid: string;
-  demoNoServerTail: string;
-  demoNoServerEnd: string;
-  demoAskedLead: string;
-  demoAskedMid: string;
-  demoAskedEnd: string;
-  demoFailLead: string;
-  demoFailMid: string;
-  demoFailEnd: string;
-  demoRunLead: string;
-  demoRunMid: string;
-  demoRunEnd: string;
+  noLive: string;
+  engineDown: string;
+  engineDownData: string;
+  offlineData: string;
+  okxError: string;
+  pendingCount: string;
+  staleList: string;
   updatedNow: string;
   updatedMin: string;
   live: string;
-  exchangeLabel: string;
-  exchangeAuto: string;
   cryptoLine: string;
   loadingCrypto: string;
   loadingConnect: string;
@@ -119,25 +110,6 @@ export interface Messages {
   guideTitle: string;
   guideSubtitle: string;
   guideItems: GuideItem[];
-  trendIndexTitle: string;
-  trendRegimeBull: string;
-  trendRegimeBear: string;
-  trendRegimeRange: string;
-  trendCompMove: string;
-  trendCompRange: string;
-  trendCompOi: string;
-  trendCompChecks: string;
-  trendCompShort: string;
-  tradingSectionTitle: string;
-  tradingSectionSubtitle: string;
-  tradingAssetPicker: string;
-  tradingEntry: string;
-  tradingStop: string;
-  tradingTarget: string;
-  tradingRr: string;
-  tradingFit: string;
-  tradingTrigger: string;
-  tradingDisclaimer: string;
   actionWait: string;
   vpTitle: string;
   vpSubtitle: string;
@@ -205,6 +177,7 @@ export const en: Messages = {
       SHORT_BUILD: 'Short build-up',
       LONG_UNWIND: 'Long unwinding',
       NEUTRAL: 'No new positions',
+      NO_DATA: 'No OI data',
     },
     full: {
       LONG_BUILD: 'Long build-up',
@@ -212,6 +185,7 @@ export const en: Messages = {
       SHORT_BUILD: 'Short build-up',
       LONG_UNWIND: 'Long unwinding',
       NEUTRAL: 'No change in participation',
+      NO_DATA: 'No open interest data',
     },
   },
   copyAi: 'Copy for AI',
@@ -233,28 +207,19 @@ export const en: Messages = {
   toastCopied: 'Copied. Paste it into ChatGPT, Claude or any AI chat and ask your question.',
   toastClipboard: 'Your browser blocked the clipboard. Open /api/flow/crypto?format=text instead.',
   hint: 'Hover any line, tile or sector · click for the full reading · press / to search',
-  demoTitle: 'simulated demo market',
-  demoNoServerLead: 'This is the ',
-  demoNoServerMid: '. For live crypto',
-  demoNoServerTail: ' data, start the board with ',
-  demoNoServerEnd: ' (see the README).',
-  demoAskedLead: 'This is the ',
-  demoAskedMid: ' (prices are made up). Remove ',
-  demoAskedEnd: ' from the address for live data.',
-  demoFailLead: 'This is the ',
-  demoFailMid: ' because live data could not be loaded: ',
-  demoFailEnd: '.',
-  demoRunLead: 'This is the ',
-  demoRunMid: ' (made-up prices). For live data, stop it and run ',
-  demoRunEnd: '.',
+  noLive: 'Not live',
+  engineDown: 'The local engine is not answering. Open iniciar.bat.',
+  engineDownData: 'The local engine is not answering. What you see is from {time}.',
+  offlineData: 'No fresh data from OKX. What you see is from {time}. Retrying.',
+  okxError: 'OKX is not answering ({error}). Retrying.',
+  pendingCount: '{count} still loading',
+  staleList: 'Left off for old data: {list}',
   updatedNow: 'updated just now',
   updatedMin: 'updated {min} min ago',
   live: 'Live',
-  exchangeLabel: 'Exchange',
-  exchangeAuto: 'Auto (failover)',
   cryptoLine: '{source} · {count} perpetuals · trading 24/7',
   loadingCrypto: 'Reading the most-traded perpetual futures…',
-  loadingConnect: 'Connecting to the server…',
+  loadingConnect: 'Connecting to the local engine…',
   up: 'up',
   flat: 'flat',
   down: 'down',
@@ -333,25 +298,6 @@ export const en: Messages = {
       body: 'Tall movers display Put/Call OI walls or 48h volume shelves. Selected assets show 5m candles with the Volume Profile indicator directly below, highlighting POC, 70% Value Area, and Support/Resistance nodes.',
     },
   ],
-  trendIndexTitle: 'Trend Strength Index',
-  trendRegimeBull: 'Bullish Trend',
-  trendRegimeBear: 'Bearish Trend',
-  trendRegimeRange: 'Rangebound Consolidation',
-  trendCompMove: 'Move',
-  trendCompRange: 'Tightness',
-  trendCompOi: 'OI',
-  trendCompChecks: 'Checks',
-  trendCompShort: '15m',
-  tradingSectionTitle: 'Trading Options by Asset',
-  tradingSectionSubtitle: 'Current tactical setups generated from order flow, Open Interest build-up, 15m momentum, and S/R structure.',
-  tradingAssetPicker: 'Active asset',
-  tradingEntry: 'Entry',
-  tradingStop: 'Stop / Inval.',
-  tradingTarget: 'Target',
-  tradingRr: 'R:R',
-  tradingFit: 'Confluence',
-  tradingTrigger: 'Trigger',
-  tradingDisclaimer: 'Algorithmic scenarios derived from live market readings. Informational only, not investment advice.',
   actionWait: 'WAIT',
   vpTitle: 'Volume Profile by Price Level',
   vpSubtitle: 'Volume density across traded levels · POC & 70% Value Area',
@@ -372,7 +318,7 @@ export const en: Messages = {
   footerHow: 'Every perpetual starts at 0% at the beginning of the window. Names going up rise above the zero line and run through the green tunnel; names going down fall below it through the red one; names that barely moved end on the middle bar.',
   footerHowCrypto: 'The build-up label compares price with open interest (how many futures positions are open): long build-up = price up and new positions; short covering = price up as shorts close; short build-up = price down and new positions; long unwinding = price down as longs close.',
   footerData: 'Data:',
-  footerDataCrypto: 'Binance, Bybit, OKX or Gate.io public perpetual futures data; Deribit options for BTC and ETH.',
+  footerDataCrypto: 'OKX public perpetual futures data; Deribit options for BTC and ETH.',
   footerDisclaimer: 'For information only, not investment advice.',
   footerOss: 'Open source (MIT):',
   footerInspiredBefore: 'Board idea inspired by',
@@ -419,6 +365,7 @@ export const es: Messages = {
       SHORT_BUILD: 'Acum. corta',
       LONG_UNWIND: 'Cierre largos',
       NEUTRAL: 'Sin cambios',
+      NO_DATA: 'Sin dato de OI',
     },
     full: {
       LONG_BUILD: 'Acumulación larga',
@@ -426,6 +373,7 @@ export const es: Messages = {
       SHORT_BUILD: 'Acumulación corta',
       LONG_UNWIND: 'Liquidación de largos',
       NEUTRAL: 'Sin cambio de participación',
+      NO_DATA: 'Sin dato de open interest',
     },
   },
   copyAi: 'Copiar para IA',
@@ -447,28 +395,19 @@ export const es: Messages = {
   toastCopied: 'Copiado. Pégalo en tu chat de IA para analizar el flujo del mercado.',
   toastClipboard: 'El navegador bloqueó el portapapeles. Abre /api/flow/crypto?format=text en su lugar.',
   hint: 'Pasa el cursor sobre líneas, tiles o sectores · haz clic para ver el detalle · pulsa / para buscar',
-  demoTitle: 'mercado demo simulado',
-  demoNoServerLead: 'Este es el ',
-  demoNoServerMid: '. Para ver datos cripto en vivo',
-  demoNoServerTail: ', inicia el tablero con ',
-  demoNoServerEnd: ' (ver README).',
-  demoAskedLead: 'Este es el ',
-  demoAskedMid: ' (precios simulados). Quita ',
-  demoAskedEnd: ' de la dirección para ver datos reales.',
-  demoFailLead: 'Este es el ',
-  demoFailMid: ' porque no se pudieron cargar los datos en vivo: ',
-  demoFailEnd: '.',
-  demoRunLead: 'Este es el ',
-  demoRunMid: ' (precios simulados). Para datos reales, detenlo y ejecuta ',
-  demoRunEnd: '.',
+  noLive: 'Sin datos en vivo',
+  engineDown: 'El motor local no responde. Abre iniciar.bat.',
+  engineDownData: 'El motor local no responde. Lo que ves es de las {time}.',
+  offlineData: 'No llegan datos nuevos de OKX. Lo que ves es de las {time}. Reintentando.',
+  okxError: 'OKX no responde ({error}). Reintentando.',
+  pendingCount: '{count} pendientes de cargar',
+  staleList: 'Fuera por dato atrasado: {list}',
   updatedNow: 'actualizado ahora mismo',
   updatedMin: 'actualizado hace {min} min',
   live: 'En vivo',
-  exchangeLabel: 'Exchange',
-  exchangeAuto: 'Auto (conmutación)',
   cryptoLine: '{source} · {count} perpetuos · mercado 24/7',
   loadingCrypto: 'Leyendo los futuros perpetuos más negociados…',
-  loadingConnect: 'Conectando con el servidor…',
+  loadingConnect: 'Conectando con el motor local…',
   up: 'al alza',
   flat: 'en rango',
   down: 'a la baja',
@@ -547,25 +486,6 @@ export const es: Messages = {
       body: 'Los perfiles altos muestran muros Put/Call OI o nodos de volumen de 48h. Debajo del gráfico principal de velas 5m se despliega el indicador de Perfil de Volumen por nivel de precio (POC, Área de Valor 70% y zonas S/R).',
     },
   ],
-  trendIndexTitle: 'Índice de Fuerza de Tendencia',
-  trendRegimeBull: 'Tendencia Alcista',
-  trendRegimeBear: 'Tendencia Bajista',
-  trendRegimeRange: 'Fuerza en Rango',
-  trendCompMove: 'Impulso',
-  trendCompRange: 'Compresión',
-  trendCompOi: 'OI',
-  trendCompChecks: 'Checks',
-  trendCompShort: '15m',
-  tradingSectionTitle: 'Opciones de Trading por activo',
-  tradingSectionSubtitle: 'Escenarios operativos para el momento actual calculados según el flujo de órdenes, acumulación de OI, impulso de 15m y niveles S/R.',
-  tradingAssetPicker: 'Activo analizado',
-  tradingEntry: 'Entrada',
-  tradingStop: 'Stop / Inval.',
-  tradingTarget: 'Objetivo',
-  tradingRr: 'Ratio R:R',
-  tradingFit: 'Afinidad',
-  tradingTrigger: 'Gatillo',
-  tradingDisclaimer: 'Escenarios algorítmicos derivados de las lecturas actuales del mercado. Solo informativo, no constituye recomendación de inversión.',
   actionWait: 'ESPERAR',
   vpTitle: 'Perfil de Volumen por Precio',
   vpSubtitle: 'Densidad de volumen por nivel · POC y Área de Valor 70%',
@@ -586,7 +506,7 @@ export const es: Messages = {
   footerHow: 'Cada perpetuo parte desde 0% al inicio de la ventana. Los que suben avanzan por encima de la línea cero y cruzan el túnel verde; los que caen bajan por el túnel rojo; los que apenas varían quedan en la barra central.',
   footerHowCrypto: 'La etiqueta de build-up cruza precio y open interest (contratos abiertos): acumulación larga = precio sube con nuevos contratos; cierre de cortos = precio sube mientras cierran cortos; acumulación corta = precio baja con nuevos contratos; liquidación de largos = precio baja al cerrarse largos.',
   footerData: 'Datos:',
-  footerDataCrypto: 'Datos públicos de futuros perpetuos de Binance, Bybit, OKX o Gate.io; opciones de Deribit para BTC y ETH.',
+  footerDataCrypto: 'Datos públicos de futuros perpetuos de OKX; opciones de Deribit para BTC y ETH.',
   footerDisclaimer: 'Solo informativo, no constituye recomendación de inversión.',
   footerOss: 'Código abierto (MIT):',
   footerInspiredBefore: 'Idea visual inspirada en',

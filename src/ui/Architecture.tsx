@@ -11,7 +11,6 @@ interface Props {
 }
 
 type StageId = 'sources' | 'engine' | 'model' | 'board';
-type FailoverMode = 'binance' | 'bybit' | 'okx' | 'gate' | 'demo';
 
 interface StageInfo {
   id: StageId;
@@ -27,30 +26,30 @@ const STAGES: StageInfo[] = [
   {
     id: 'sources',
     step: '01',
-    title: 'Ingesta Multi-Exchange y Opciones',
-    subtitle: 'Binance · Bybit · OKX · Gate.io · Deribit',
+    title: 'Ingesta de OKX y opciones',
+    subtitle: 'OKX · Deribit',
     summary:
-      'La aplicación consulta APIs públicas de futuros perpetuos sin necesidad de claves privadas. Si un exchange falla o bloquea la red, cambia automáticamente al siguiente proveedor en orden de prioridad.',
+      'La aplicación consulta APIs públicas de futuros perpetuos sin necesidad de claves privadas. Solo velas de 5 minutos ya cerradas; si OKX no responde, el tablero no inventa datos.',
     bullets: [
       'Selecciona los Top 80 perpetuos USDT por volumen de 24 horas (siempre incluye BTC y ETH).',
-      'Descarga velas de 5 minutos (48h de historial), Open Interest (OI) cada 5m, Taker Buy Volume y Funding Rate.',
+      'Descarga velas de 5 minutos (48h de historial), Open Interest (OI) cada 5m, volumen agresor (taker) y Funding Rate.',
       'En BTC y ETH consulta además Deribit para construir los muros de Put/Call OI por strike.',
     ],
-    codeRef: 'src/data/crypto.ts · loadCrypto()',
+    codeRef: 'server/okx/data.ts · server/radar.ts',
   },
   {
     id: 'engine',
     step: '02',
     title: 'Motor en Servidor y Caché ETag',
-    subtitle: 'CryptoEngine · Store · API REST',
+    subtitle: 'Motor local · API REST',
     summary:
-      'Un servidor Node.js mantiene los datos vivos en memoria, refrescando las últimas 3 velas y el OI cada 60 segundos y recalculando el universo completo cada 30 minutos.',
+      'Un servidor Node.js mantiene los datos vivos en memoria, refrescando las últimas velas y el OI cada 60 segundos y recalculando el universo cada 30 minutos.',
     bullets: [
       'Cada actualización incrementa la versión del snapshot para responder 304 Not Modified vía ETag.',
       'Calcula y cachea las vistas por ventana (24h, 4h, 1h) y universo (Top 20, 40, 80).',
-      'Si el cliente no alcanza al servidor o los exchanges están inaccesibles, activa un mercado cripto determinista de demostración.',
+      'Una moneda sin datos nuevos durante 4 minutos sale del tablero; si OKX no responde, lo último se muestra en gris con su hora. No hay datos de demostración.',
     ],
-    codeRef: 'server/crypto/engine.ts · server/store.ts',
+    codeRef: 'server/radar.ts · server/api.ts',
   },
   {
     id: 'model',
@@ -85,7 +84,6 @@ const STAGES: StageInfo[] = [
 export function Architecture({ flow, onOpenBoard, onInspectAsset }: Props) {
   const pal = usePalette();
   const [activeStage, setActiveStage] = useState<StageId>('sources');
-  const [failover, setFailover] = useState<FailoverMode>('binance');
 
   // Module 2: Build-up interactive matrix state
   const [simPrice, setSimPrice] = useState<number>(3.6);
@@ -104,7 +102,7 @@ export function Architecture({ flow, onOpenBoard, onInspectAsset }: Props) {
 
   const currentStage = STAGES.find(s => s.id === activeStage) ?? STAGES[0];
 
-  const liveSourceLabel = flow?.source ?? 'Binance perps';
+  const liveSourceLabel = flow?.source ?? 'OKX perps';
   const liveCount = flow?.assets.length ?? 80;
 
   // Compute interactive Build-Up classification
@@ -237,7 +235,7 @@ export function Architecture({ flow, onOpenBoard, onInspectAsset }: Props) {
           <p className="arch-kicker">Arquitectura del sistema · Solo Criptomonedas</p>
           <h1>Cómo convierte el mercado de perpetuos en un mapa vivo de flujo</h1>
           <p className="arch-lead">
-            Explora de forma interactiva cada etapa de la aplicación: desde la captura multi-exchange de velas y Open Interest hasta el motor matemático que mide la convicción detrás de cada movimiento.
+            Explora de forma interactiva cada etapa de la aplicación: desde la captura de velas y Open Interest hasta el motor matemático que mide la convicción detrás de cada movimiento.
           </p>
         </div>
         <div className="arch-hero-meta">
@@ -263,26 +261,8 @@ export function Architecture({ flow, onOpenBoard, onInspectAsset }: Props) {
       <section className="arch-section">
         <div className="arch-sec-head">
           <div>
-            <h2>01. Pipeline de datos y tolerancia a fallos</h2>
-            <p>Haz clic en cualquier etapa del diagrama o simula una caída de exchange para ver cómo el flujo se redirige sin interrumpir el tablero.</p>
-          </div>
-          <div className="arch-controls-row" role="group" aria-label="Simular fuente activa">
-            {([
-              { id: 'binance', label: 'Binance (Principal)' },
-              { id: 'bybit', label: 'Caída Binance → Bybit' },
-              { id: 'okx', label: 'Caída Bybit → OKX' },
-              { id: 'gate', label: 'Caída OKX → Gate.io' },
-              { id: 'demo', label: 'Sin red → Demo' },
-            ] as const).map(opt => (
-              <button
-                key={opt.id}
-                type="button"
-                className={`arch-tab${failover === opt.id ? ' on' : ''}`}
-                onClick={() => setFailover(opt.id)}
-              >
-                {opt.label}
-              </button>
-            ))}
+            <h2>01. Pipeline de datos</h2>
+            <p>Haz clic en cualquier etapa del diagrama para ver qué hace.</p>
           </div>
         </div>
 
@@ -298,66 +278,19 @@ export function Architecture({ flow, onOpenBoard, onInspectAsset }: Props) {
                 </marker>
               </defs>
 
-              {/* Exchange sub-nodes */}
-              {[
-                { id: 'binance', label: 'Binance Futures', sub: 'fapi.binance.com', y: 14 },
-                { id: 'bybit', label: 'Bybit Linear', sub: 'api.bybit.com', y: 68 },
-                { id: 'okx', label: 'OKX Perpetuals', sub: 'www.okx.com/api/v5', y: 122 },
-                { id: 'gate', label: 'Gate.io USDT', sub: 'api.gateio.ws', y: 176 },
-                { id: 'demo', label: 'Demo Cripto', sub: 'Simulación local', y: 230 },
-              ].map((src, idx) => {
-                const isActive = failover === src.id;
-                const isFailed =
-                  (failover === 'bybit' && idx === 0) ||
-                  (failover === 'okx' && idx < 2) ||
-                  (failover === 'gate' && idx < 3) ||
-                  (failover === 'demo' && idx < 4);
-                const cy = src.y + 22;
-                return (
-                  <g key={src.id} className="arch-node" onClick={() => { setFailover(src.id as FailoverMode); setActiveStage('sources'); }} style={{ cursor: 'pointer' }}>
-                    <path
-                      d={`M 164 ${cy} C 205 ${cy}, 205 150, 248 150`}
-                      fill="none"
-                      stroke={isActive ? pal.bullLine : isFailed ? pal.bearLine : pal.line}
-                      strokeWidth={isActive ? 2.5 : 1.3}
-                      strokeDasharray={isFailed ? '4 4' : isActive ? 'none' : '2 3'}
-                      opacity={isFailed ? 0.45 : isActive ? 1 : 0.6}
-                    />
-                    {isActive && (
-                      <circle r="4" fill={pal.bullLine}>
-                        <animateMotion dur="1.6s" repeatCount="indefinite" path={`M 164 ${cy} C 205 ${cy}, 205 150, 248 150`} />
-                      </circle>
-                    )}
-                    <rect
-                      x="16"
-                      y={src.y}
-                      width="148"
-                      height="44"
-                      rx="9"
-                      fill={isActive ? pal.bullSoft : pal.panel2}
-                      stroke={isActive ? pal.bull : isFailed ? pal.bear : pal.line}
-                      strokeWidth={isActive ? 1.8 : 1}
-                    />
-                    <text x="28" y={src.y + 19} fill={isActive ? pal.bullInk : pal.ink} fontSize="11.5" fontWeight="700" fontFamily={FONT}>
-                      {src.label}
-                    </text>
-                    <text x="28" y={src.y + 34} fill={isFailed ? pal.bearInk : pal.muted} fontSize="9.5" fontFamily={MONO}>
-                      {isFailed ? '✕ Sin respuesta' : isActive ? '● Activo' : src.sub}
-                    </text>
-                  </g>
-                );
-              })}
-
-              {/* Deribit node */}
-              <g onClick={() => setActiveStage('sources')} style={{ cursor: 'pointer' }}>
-                <path d="M 164 304 C 208 304, 212 182, 248 172" fill="none" stroke={failover === 'demo' ? pal.line : pal.ink2} strokeWidth="1.3" strokeDasharray="3 3" opacity={failover === 'demo' ? 0.35 : 0.75} />
-                <rect x="16" y="285" width="148" height="38" rx="9" fill={pal.panel2} stroke={pal.line} />
-                <text x="28" y="308" fill={pal.ink} fontSize="11" fontWeight="600" fontFamily={FONT}>Deribit Options (BTC/ETH)</text>
+              <g>
+                <rect x="16" y="102" width="148" height="44" rx="9" fill={pal.bullSoft} stroke={pal.bull} strokeWidth="1.8" />
+                <text x="28" y="121" fill={pal.bullInk} fontSize="11.5" fontWeight="700" fontFamily={FONT}>OKX Perpetuals</text>
+                <text x="28" y="136" fill={pal.muted} fontSize="9.5" fontFamily={MONO}>www.okx.com/api/v5</text>
+                <path d="M 164 124 L 246 150" fill="none" stroke={pal.bullLine} strokeWidth="2" />
+                <rect x="16" y="160" width="148" height="38" rx="9" fill={pal.panel2} stroke={pal.line} />
+                <text x="28" y="183" fill={pal.ink} fontSize="11" fontWeight="600" fontFamily={FONT}>Deribit Options (BTC/ETH)</text>
+                <path d="M 164 179 L 246 160" fill="none" stroke={pal.ink2} strokeWidth="1.3" strokeDasharray="3 3" />
               </g>
 
               {/* Main pipeline stages: Engine -> Model -> Board */}
               {[
-                { id: 'engine' as StageId, x: 250, y: 102, w: 146, h: 96, title: 'CryptoEngine', line1: 'Refresh 60s · 5m bars', line2: 'Cache + ETag 304', nextX: 438 },
+                { id: 'engine' as StageId, x: 250, y: 102, w: 146, h: 96, title: 'Motor local', line1: 'Refresh 60s · 5m bars', line2: 'Cache + ETag 304', nextX: 438 },
                 { id: 'model' as StageId, x: 438, y: 102, w: 146, h: 96, title: 'buildFlow()', line1: 'Build-up OI + 5 Checks', line2: 'S/R + Zona 15m', nextX: 616 },
                 { id: 'board' as StageId, x: 616, y: 102, w: 128, h: 96, title: 'Tablero & API', line1: 'SVG 1680×900', line2: '/api/flow/crypto', nextX: null },
               ].map(node => {

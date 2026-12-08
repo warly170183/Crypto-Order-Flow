@@ -29,17 +29,6 @@ export function namedNote(note: string | undefined, m: Messages, lang: Lang): st
   return m.notes[note] ?? note;
 }
 
-export function explainReason(reason: string, m: Messages, lang: Lang): string {
-  const trimmed = reason.replace(/\.+$/, '');
-  if (lang !== 'es') return trimmed;
-  if (m.reasons[trimmed]) return m.reasons[trimmed];
-  if (trimmed.startsWith('the exchanges are not reachable from this network')) {
-    const inner = trimmed.slice('the exchanges are not reachable from this network'.length).trim().replace(/^\(/, '').replace(/\)$/, '');
-    return inner ? `no se pudo conectar con los exchanges desde esta red (${inner})` : 'no se pudo conectar con los exchanges desde esta red';
-  }
-  return trimmed;
-}
-
 const CONFIRM_ES: Record<WindowId, string> = {
   '1h': 'la última hora',
   '15m': 'los últimos 15 minutos',
@@ -58,7 +47,7 @@ export function displayCheck(c: Check, a: FlowAsset, flow: Flow, m: Messages, la
   const esScope = (id: WindowId) => m.windows[id]?.scope ?? windowDef(id).scope;
   if (c.id === 'fresh') {
     const label = 'Nuevas posiciones con el movimiento';
-    if (c.note === 'no open interest history from the venue') return { label, note: 'este exchange no reporta historial de open interest' };
+    if (c.note === 'no open interest data for this window') return { label, note: 'sin dato de open interest para esta ventana' };
     const match = c.note.match(/^open interest (.+) with price (.+)$/);
     return { label, note: match ? `open interest ${match[1]} con precio ${match[2]}` : c.note };
   }
@@ -70,7 +59,7 @@ export function displayCheck(c: Check, a: FlowAsset, flow: Flow, m: Messages, la
   }
   if (c.id === 'flow') {
     const label = dir === 'bullish' ? 'Lideran compradores agresivos' : 'Lideran vendedores agresivos';
-    if (c.note === 'this venue does not report taker volume') return { label, note: 'este exchange no reporta volumen taker' };
+    if (c.note === 'not enough taker volume data for this window') return { label, note: 'sin suficiente volumen agresor para esta ventana' };
     const match = c.note.match(/^(.+) of volume was market buys$/);
     return { label, note: match ? `${match[1]} del volumen fueron compras a mercado` : c.note };
   }

@@ -1,8 +1,8 @@
 import { BUILDUPS, WINDOWS, type BuildUpCode, type Side, type WindowId } from '../src/model/flow';
 import { assetJson, assetText, boardJson, boardText, type Filters } from '../src/model/report';
-import { buildTitanPayload } from '../src/model/titan';
-import { UNIVERSES, universeDef, type UniverseId } from '../src/model/universe';
-import { parseExchange, type Store } from './store';
+import { selectUniverse, UNIVERSES, universeDef, type UniverseId } from '../src/model/universe';
+import { buildFlow } from '../src/model/flow';
+import type { Radar } from './radar';
 
 export interface ApiReply {
   status: number;
@@ -11,13 +11,14 @@ export interface ApiReply {
   etag?: string;
 }
 
-const VERSION = '2.0.0';
+export const VERSION = '3.0.0';
+export const APP_ID = 'cryptoorderflow';
 const error = (status: number, message: string, extra?: Record<string, unknown>): ApiReply => ({
   status,
   body: { error: message, ...extra },
 });
 
-export function handleApi(path: string, query: URLSearchParams, store: Store, ifNoneMatch?: string): ApiReply {
+export function handleApi(path: string, query: URLSearchParams, radar: Radar, ifNoneMatch?: string): ApiReply {
   const parts = path.replace(/^\/api\/?/, '').split('/').filter(Boolean);
   try {
     for (let i = 0; i < parts.length; i++) parts[i] = decodeURIComponent(parts[i]);
@@ -38,7 +39,6 @@ export function handleApi(path: string, query: URLSearchParams, store: Store, if
           '/api/flow/crypto?format=text': 'a plain-text brief to paste into an AI chat',
           '/api/flow/crypto/{SYMBOL}': 'one perpetual in full, with 5-minute candles',
           '/api/market/crypto': 'the raw crypto market file the board is drawn from',
-          '/api/titan/feed': 'structured order flow, 1-100% trend strength and trading setups feed for Titán',
         },
         parameters: {
           window: WINDOWS.map(w => w.id),
@@ -51,16 +51,8 @@ export function handleApi(path: string, query: URLSearchParams, store: Store, if
   }
 
   if (parts[0] === 'health') {
-    const crypto = store.snapshot();
-    return {
-      status: 200,
-      body: {
-        ok: true,
-        version: VERSION,
-        time: new Date().toISOString(),
-        markets: { crypto: { ...crypto.status, names: crypto.data?.assets.length ?? 0 } },
-      },
-    };
+    const { status } = radar.snapshot();
+    return { status: 200, body: { ok: true, appId: APP_ID, version: VERSION, time: new Date().toISOString(), radar: status } };
   }
 
   const market = parts[1];
@@ -68,16 +60,10 @@ export function handleApi(path: string, query: URLSearchParams, store: Store, if
     return error(404, 'use /crypto, e.g. /api/flow/crypto');
   }
 
-  const exParam = query.get('exchange');
-  const exchange = parseExchange(exParam);
-  if (exParam && !exchange) {
-    return error(400, 'exchange must be auto, binance, bybit, okx or gate');
-  }
-
   if (parts[0] === 'market') {
-    const snap = store.snapshot(Date.now(), exchange);
-    const etag = `"${snap.version}"`;
-    if (!snap.data) return { status: 503, body: { status: snap.status, data: null }, etag };
+    const snap = radar.snapshot();
+    // Status travels with the data, so it is part of the tag: a status change is never answered with 304.
+    const etag = `"${snap.version}-${snap.status.loaded}-${snap.status.lastRefresh}"`;
     if (ifNoneMatch === etag) return { status: 304, body: null, etag };
     return { status: 200, body: { status: snap.status, data: snap.data }, etag };
   }
@@ -92,12 +78,10 @@ export function handleApi(path: string, query: URLSearchParams, store: Store, if
       return error(400, `universe must be one of ${UNIVERSES.map(u => u.id).join(', ')}`);
     }
     const universe = universeDef(universeParam).id as UniverseId;
-    const result = store.flow(windowId, universe, exchange);
-    if (!result) {
-      const snap = store.snapshot(Date.now(), exchange);
-      return error(503, snap.status.message ?? 'still loading, try again shortly', { status: snap.status });
-    }
-    const { flow } = result;
+    const snap = radar.snapshot();
+    if (!snap.data) return error(503, snap.status.message ?? 'still loading, try again shortly', { status: snap.status });
+    const data = snap.data;
+    const flow = buildFlow(data, windowId, { symbols: selectUniverse(data, universe) });
     const meta = { universe: universeDef(universe).label };
     const text = query.get('format') === 'text';
 
@@ -105,7 +89,7 @@ export function handleApi(path: string, query: URLSearchParams, store: Store, if
       const symbol = parts[2].toUpperCase();
       const asset =
         flow.assets.find(a => a.symbol === symbol) ??
-        store.flow(windowId, 'top80')?.flow.assets.find(a => a.symbol === symbol);
+        buildFlow(data, windowId).assets.find(a => a.symbol === symbol);
       if (!asset) return error(404, `${symbol} is not on the crypto board`);
       return text
         ? { status: 200, body: assetText(asset, flow), text: true }
@@ -140,38 +124,7 @@ export function handleApi(path: string, query: URLSearchParams, store: Store, if
       filters.limit = n;
     }
     if (text) return { status: 200, body: boardText(flow, meta, filters.limit ?? 10), text: true };
-    return { status: 200, body: boardJson(flow, meta, filters) };
-  }
-
-  if (parts[0] === 'titan' && parts[1] === 'feed') {
-    const windowId = (query.get('window') ?? WINDOWS[0].id) as WindowId;
-    if (!WINDOWS.some(w => w.id === windowId)) {
-      return error(400, `window must be one of ${WINDOWS.map(w => w.id).join(', ')}`);
-    }
-    const universeParam = query.get('universe');
-    if (universeParam && !UNIVERSES.some(u => u.id === universeParam)) {
-      return error(400, `universe must be one of ${UNIVERSES.map(u => u.id).join(', ')}`);
-    }
-    const universe = universeDef(universeParam).id as UniverseId;
-    const result = store.flow(windowId, universe, exchange);
-    if (!result) {
-      const snap = store.snapshot(Date.now(), exchange);
-      return error(503, snap.status.message ?? 'still loading, try again shortly', { status: snap.status });
-    }
-    const lang = query.get('lang') === 'en' ? 'en' : 'es';
-    const symbol = query.get('symbol') ?? undefined;
-    const payload = buildTitanPayload(result.flow, {
-      exchangeMode: exchange ?? 'auto',
-      universe: universeDef(universe).label,
-      lang,
-      symbol,
-    });
-    if (symbol && payload.assets.length === 0) {
-      return error(404, `${symbol.toUpperCase()} is not in the ${universe} universe`);
-    }
-    const etag = `"titan-${result.snapshot.version}-${windowId}-${universe}-${lang}-${symbol ?? 'all'}"`;
-    if (ifNoneMatch === etag) return { status: 304, body: null, etag };
-    return { status: 200, body: payload, etag };
+    return { status: 200, body: { ...boardJson(flow, meta, filters), stale: data.stale, pending: data.pending } };
   }
 
   return error(404, `no such endpoint: ${path}. See /api for the list.`);

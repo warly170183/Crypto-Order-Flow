@@ -22,12 +22,11 @@ export const DEFAULT_UNIVERSE: UniverseId = 'top40';
 export const universeDef = (id: string | null | undefined): UniverseDef =>
   UNIVERSES.find(u => u.id === id) ?? UNIVERSES.find(u => u.id === DEFAULT_UNIVERSE)!;
 
-/** The symbols in a universe. The benchmark (BTC) is always included. */
+/** The symbols in a universe, by volume rank. The benchmark (BTC) is always included. */
 export function selectUniverse(data: MarketData, id: UniverseId): Set<string> {
   const def = universeDef(id);
   const count = def.id === 'top20' ? 20 : def.id === 'top80' ? 80 : 40;
-  const symbols = data.assets.slice(0, count).map(a => a.symbol);
-  const set = new Set(symbols);
+  const set = new Set(data.assets.filter(a => a.volumeRank < count).map(a => a.symbol));
   set.add(data.benchmark);
   return set;
 }

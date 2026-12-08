@@ -1,4 +1,4 @@
-import type { AssetSeries, Candle, MarketData, MarketId, StrikeRow } from '../data/types';
+import type { AssetSeries, Candle, MarketData, MarketId, StrikeRow, TakerPoint } from '../data/types';
 import { sectorLabel } from '../data/universe';
 import { BAR, MIN } from '../data/time';
 
@@ -33,7 +33,7 @@ const CHECK_ONLY: WindowDef[] = [
 export const windowDef = (id: WindowId): WindowDef =>
   WINDOWS.find(w => w.id === id) ?? CHECK_ONLY.find(w => w.id === id) ?? WINDOWS[0];
 
-export type BuildUpCode = 'LONG_BUILD' | 'SHORT_COVER' | 'SHORT_BUILD' | 'LONG_UNWIND' | 'NEUTRAL';
+export type BuildUpCode = 'LONG_BUILD' | 'SHORT_COVER' | 'SHORT_BUILD' | 'LONG_UNWIND' | 'NEUTRAL' | 'NO_DATA';
 
 export interface BuildUp {
   code: BuildUpCode;
@@ -49,6 +49,7 @@ export const BUILDUPS: Record<BuildUpCode, BuildUp> = {
   SHORT_BUILD: { code: 'SHORT_BUILD', label: 'Short build-up', fresh: true, dir: 'bearish' },
   LONG_UNWIND: { code: 'LONG_UNWIND', label: 'Long unwinding', fresh: false, dir: 'bearish' },
   NEUTRAL: { code: 'NEUTRAL', label: 'No change in participation', fresh: false, dir: null },
+  NO_DATA: { code: 'NO_DATA', label: 'No open interest data', fresh: false, dir: null },
 };
 
 export type CheckId = 'fresh' | 'confirm' | 'flow' | 'market' | 'sector';
@@ -185,6 +186,32 @@ function sliceWindow(series: AssetSeries, start: number, asOf: number): Slice | 
   return { base, candles, points };
 }
 
+/** How far from the ends of the window the history may fall and still be used. */
+const OI_SLACK = 3 * BAR;
+
+/** OI % change over the window, or null when the history does not cover it. */
+export function oiChange(series: AssetSeries, start: number, asOf: number): number | null {
+  const oi = series.oi;
+  if (!oi.length || oi[0].t > start + OI_SLACK || oi[oi.length - 1].t < asOf - OI_SLACK) return null;
+  const a = oiAt(series, start);
+  const b = oi[oi.length - 1].oi;
+  return a && b ? pctOf(b, a) : null;
+}
+
+/** Share of aggressive volume that was buying, or null when under 80% of the periods are there. */
+export function takerShare(series: AssetSeries, start: number, asOf: number, minutes: number): number | null {
+  const [points, step]: [TakerPoint[], number] = minutes >= 1440 ? [series.taker15m, 15 * MIN] : [series.taker5m, 5 * MIN];
+  const inside = points.filter(p => p.t >= start && p.t + step <= asOf);
+  if (inside.length < Math.floor((minutes * MIN) / step) * 0.8) return null;
+  let buy = 0;
+  let total = 0;
+  for (const p of inside) {
+    buy += p.buy;
+    total += p.buy + p.sell;
+  }
+  return total > 0 ? buy / total : null;
+}
+
 function oiAt(series: AssetSeries, t: number): number | null {
   const oi = series.oi;
   if (!oi?.length) return null;
@@ -197,8 +224,8 @@ function oiAt(series: AssetSeries, t: number): number | null {
 }
 
 function buildUpOf(dir: -1 | 0 | 1, oiChangePct: number | null): BuildUp {
-  if (dir === 0) return BUILDUPS.NEUTRAL;
-  if (oiChangePct == null || Math.abs(oiChangePct) < 0.05) return BUILDUPS.NEUTRAL;
+  if (oiChangePct == null) return BUILDUPS.NO_DATA;
+  if (dir === 0 || Math.abs(oiChangePct) < 0.05) return BUILDUPS.NEUTRAL;
   if (dir > 0) return oiChangePct > 0 ? BUILDUPS.LONG_BUILD : BUILDUPS.SHORT_COVER;
   return oiChangePct > 0 ? BUILDUPS.SHORT_BUILD : BUILDUPS.LONG_UNWIND;
 }
@@ -336,19 +363,8 @@ export function buildFlow(data: MarketData, windowId: WindowId, opts: { symbols?
     const confirmPct = cSlice ? pctOf(last.c, cSlice.base) : null;
     const shortSlice = win.id === '15m' ? slice : confirmWin.id === '15m' ? cSlice : sliceWindow(series, shortStart, data.asOf);
     const change15mPct = shortSlice ? pctOf(last.c, shortSlice.base) : null;
-    let oiChangePct: number | null = null;
-    if (series.oi?.length) {
-      const a = oiAt(series, start);
-      const b = series.oi[series.oi.length - 1].oi;
-      if (a && b) oiChangePct = pctOf(b, a);
-    }
-    let takerBuyShare: number | null = null;
-    const vol = slice.candles.reduce((s, c) => s + c.v, 0);
-    const withTaker = slice.candles.filter(c => c.tb != null);
-    const takerVol = withTaker.reduce((s, c) => s + c.v, 0);
-    if (vol > 0 && withTaker.length >= slice.candles.length * 0.8 && takerVol > 0) {
-      takerBuyShare = withTaker.reduce((s, c) => s + (c.tb ?? 0), 0) / takerVol;
-    }
+    const oiChangePct = oiChange(series, start, data.asOf);
+    const takerBuyShare = takerShare(series, start, data.asOf, win.minutes);
     const buildUp = buildUpOf(sign(changePct), oiChangePct);
     raws.push({ series, slice, changePct, change15mPct, side, confirmPct, oiChangePct, takerBuyShare, buildUp });
   }
@@ -393,7 +409,7 @@ export function buildFlow(data: MarketData, windowId: WindowId, opts: { symbols?
         id: 'fresh',
         label: 'New positions opened with the move',
         pass: r.oiChangePct == null ? null : r.buildUp.fresh && r.buildUp.dir === dir,
-        note: r.oiChangePct == null ? 'no open interest history from the venue' : `open interest ${fmtPct(r.oiChangePct)} with price ${fmtPct(r.changePct)}`,
+        note: r.oiChangePct == null ? 'no open interest data for this window' : `open interest ${fmtPct(r.oiChangePct)} with price ${fmtPct(r.changePct)}`,
       },
       {
         id: 'confirm',
@@ -405,7 +421,7 @@ export function buildFlow(data: MarketData, windowId: WindowId, opts: { symbols?
         id: 'flow',
         label: dir === 'bullish' ? 'Aggressive buyers lead' : 'Aggressive sellers lead',
         pass: r.takerBuyShare == null ? null : dir === 'bullish' ? r.takerBuyShare > 0.5 : r.takerBuyShare < 0.5,
-        note: r.takerBuyShare == null ? 'this venue does not report taker volume' : `${(r.takerBuyShare * 100).toFixed(1)}% of volume was market buys`,
+        note: r.takerBuyShare == null ? 'not enough taker volume data for this window' : `${(r.takerBuyShare * 100).toFixed(1)}% of volume was market buys`,
       },
       {
         id: 'market',

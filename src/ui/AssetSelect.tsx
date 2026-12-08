@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronDown, X } from 'lucide-react';
 import type { Flow, FlowAsset } from '../model/flow';
-import { buildTradingOptions, computeTrendIndex } from '../model/analysis';
 import { fill } from '../i18n/lang';
 import { useI18n } from '../i18n/LocaleContext';
 import { buildUpText, displayCheck, pick, sectorName } from '../i18n/display';
@@ -170,12 +169,6 @@ export function SelectedAssetPanel({ flow, asset: a, onClear, onOpenDetail }: Sp
   const supportLegend = levelKind === 'options' ? m.legendSupportOptions : levelKind === 'volume' ? m.legendSupportVolume : m.legendSupport;
   const resistanceLegend = levelKind === 'options' ? m.legendResistanceOptions : levelKind === 'volume' ? m.legendResistanceVolume : m.legendResistance;
 
-  const trend = computeTrendIndex(a, flow);
-  const regimeLabel =
-    trend.regime === 'bullish' ? m.trendRegimeBull : trend.regime === 'bearish' ? m.trendRegimeBear : m.trendRegimeRange;
-  const firstCompLabel = trend.regime === 'rangebound' ? m.trendCompRange : m.trendCompMove;
-  const thirdCompLabel = trend.regime === 'rangebound' ? '5m' : m.trendCompChecks;
-
   return (
     <section className={`focus-panel side-${sc}`} aria-label={a.symbol}>
       <div className="focus-head">
@@ -223,32 +216,6 @@ export function SelectedAssetPanel({ flow, asset: a, onClear, onOpenDetail }: Sp
         </div>
 
         <div className="focus-stats-col">
-          <div className="trend-index">
-            <div className="trend-index-head">
-              <div>
-                <span className="trend-index-kicker">{m.trendIndexTitle}</span>
-                <strong className={`trend-index-regime ${sc}`}>{regimeLabel}</strong>
-              </div>
-              <span className={`trend-index-score mono ${sc}`}>{trend.score}%</span>
-            </div>
-            <div
-              className="trend-index-bar"
-              role="meter"
-              aria-label={m.trendIndexTitle}
-              aria-valuemin={1}
-              aria-valuemax={100}
-              aria-valuenow={trend.score}
-            >
-              <span className={sc} style={{ width: `${trend.score}%` }} />
-            </div>
-            <div className="trend-index-comps">
-              <span>{firstCompLabel} <b className="mono">{trend.breakdown.moveScore}%</b></span>
-              <span>{m.trendCompOi} <b className="mono">{trend.breakdown.oiScore}%</b></span>
-              <span>{thirdCompLabel} <b className="mono">{trend.breakdown.checksScore}%</b></span>
-              <span>{m.trendCompShort} <b className="mono">{trend.breakdown.shortScore}%</b></span>
-            </div>
-          </div>
-
           <dl className="focus-stats">
             <div>
               <dt>{m.statBuildUp}</dt>
@@ -297,154 +264,6 @@ export function SelectedAssetPanel({ flow, asset: a, onClear, onOpenDetail }: Sp
           </div>
         </div>
       </div>
-    </section>
-  );
-}
-
-interface TradingOptionsProps {
-  flow: Flow;
-  assets: FlowAsset[];
-  activeSymbol: string | null;
-  onSelectSymbol: (symbol: string) => void;
-}
-
-export function TradingOptionsSection({ flow, assets, activeSymbol, onSelectSymbol }: TradingOptionsProps) {
-  const { lang, m } = useI18n();
-  const targetAsset = useMemo(() => {
-    if (activeSymbol) {
-      const exact = assets.find(a => a.symbol === activeSymbol);
-      if (exact) return exact;
-    }
-    return flow.featured.bullish[0] ?? flow.featured.bearish[0] ?? flow.benchmark ?? assets[0] ?? null;
-  }, [activeSymbol, assets, flow]);
-
-  const trend = useMemo(() => (targetAsset ? computeTrendIndex(targetAsset, flow) : null), [targetAsset, flow]);
-  const options = useMemo(() => (targetAsset ? buildTradingOptions(targetAsset, flow, lang) : []), [targetAsset, flow, lang]);
-
-  if (!targetAsset || !trend) return null;
-
-  const sc = targetAsset.side === 'bullish' ? 'bull' : targetAsset.side === 'bearish' ? 'bear' : 'flat';
-  const regimeLabel =
-    trend.regime === 'bullish' ? m.trendRegimeBull : trend.regime === 'bearish' ? m.trendRegimeBear : m.trendRegimeRange;
-  const sector = sectorName(targetAsset.sector, targetAsset.sectorLabel, m, lang);
-
-  return (
-    <section className="trading-sec" aria-label={m.tradingSectionTitle}>
-      <div className="trading-head">
-        <div>
-          <h2>{m.tradingSectionTitle}</h2>
-          <p>{m.tradingSectionSubtitle}</p>
-        </div>
-        <label className="trading-picker">
-          <span>{m.tradingAssetPicker}</span>
-          <select
-            className="trading-select"
-            value={targetAsset.symbol}
-            aria-label={m.tradingAssetPicker}
-            onChange={e => onSelectSymbol(e.target.value)}
-          >
-            {assets.map(a => (
-              <option key={a.symbol} value={a.symbol}>
-                {a.symbol} · {a.name} ({signedPct(a.changePct)})
-              </option>
-            ))}
-          </select>
-        </label>
-      </div>
-
-      <div className="trading-summary">
-        <div className="trading-asset-meta">
-          <b>{targetAsset.symbol}</b>
-          <span className="trading-asset-name">{targetAsset.name} · {sector}</span>
-          <span className="mono trading-px">{price(targetAsset.price)}</span>
-          <span className={`mono ${sc}`}>{signedPct(targetAsset.changePct)}</span>
-          <Trend15 pct={targetAsset.change15mPct} />
-        </div>
-        <div className="trading-trend-readout">
-          <span className="trading-trend-label">
-            {m.trendIndexTitle}: <strong className={sc}>{regimeLabel}</strong>
-          </span>
-          <div className="trading-meter" aria-hidden="true">
-            <span className={sc} style={{ width: `${trend.score}%` }} />
-          </div>
-          <span className={`mono trading-trend-pct ${sc}`}>{trend.score}%</span>
-        </div>
-      </div>
-
-      {!activeSymbol && (
-        <div className="trading-chart-box">
-          <div className="focus-chart-cap">
-            <span>{targetAsset.symbol} · {m.candlesLabel}</span>
-            <div className="focus-legend">
-              <span><i className="sw sup" />{m.legendSupport}</span>
-              <span><i className="sw res" />{m.legendResistance}</span>
-              {targetAsset.zone && <span><i className="sw zone" />{m.zone} (15m OI)</span>}
-            </div>
-          </div>
-          <Candles
-            candles={targetAsset.candles}
-            width={1160}
-            height={170}
-            max={96}
-            support={targetAsset.support}
-            resistance={targetAsset.resistance}
-            zone={targetAsset.zone}
-            detailed
-            className="focus-candles"
-          />
-          <VolumeProfileIndicator
-            candles={targetAsset.candles}
-            spotPrice={targetAsset.price}
-            support={targetAsset.support}
-            resistance={targetAsset.resistance}
-            height={110}
-          />
-        </div>
-      )}
-
-      <div className="trading-grid">
-        {options.map(opt => {
-          const actionCls = opt.action === 'LONG' ? 'act-long' : opt.action === 'SHORT' ? 'act-short' : 'act-wait';
-          const actionLabel = opt.action === 'WAIT' ? m.actionWait : opt.action;
-          return (
-            <article key={opt.id} className={`trading-card ${actionCls}`}>
-              <div className="trading-card-top">
-                <span className={`trading-action ${actionCls}`}>{actionLabel}</span>
-                <span className="trading-fit mono">
-                  {m.tradingFit}: <b>{opt.fitPct}%</b>
-                </span>
-              </div>
-              <h3>{opt.title}</h3>
-              <dl className="trading-levels">
-                <div>
-                  <dt>{m.tradingEntry}</dt>
-                  <dd className="mono">{opt.entry}</dd>
-                </div>
-                <div>
-                  <dt>{m.tradingStop}</dt>
-                  <dd className="mono">{opt.stop}</dd>
-                </div>
-                <div>
-                  <dt>{m.tradingTarget}</dt>
-                  <dd className="mono">{opt.target}</dd>
-                </div>
-                <div>
-                  <dt>{m.tradingRr}</dt>
-                  <dd className="mono">{opt.rr}</dd>
-                </div>
-              </dl>
-              <div className="trading-notes">
-                <p>
-                  <b>{m.tradingTrigger}:</b> {opt.trigger}
-                </p>
-                <p className="muted">{opt.rationale}</p>
-              </div>
-            </article>
-          );
-        })}
-      </div>
-
-      <p className="trading-foot muted">{m.tradingDisclaimer}</p>
     </section>
   );
 }
