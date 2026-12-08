@@ -4,6 +4,7 @@ import { fill } from '../i18n/lang';
 import { useI18n } from '../i18n/LocaleContext';
 import { buildUpText, displayCheck, namedNote, namedSource, pick, sectorName } from '../i18n/display';
 import { Candles } from './Candles';
+import { FlowPanel } from '../flow/FlowPanel';
 import { VolumeProfileIndicator } from './VolumeProfile';
 import { compactUsd, price, signedPct, signedPrice } from './format';
 
@@ -67,7 +68,7 @@ export function Detail({ flow, asset: a, onClose }: Props) {
             )}
         </p>
         <div className="chartbox">
-          <Candles candles={a.candles} width={700} height={250} max={96} support={a.support} resistance={a.resistance} zone={a.zone} detailed />
+          <Candles candles={a.candles} width={1100} height={250} max={96} support={a.support} resistance={a.resistance} zone={a.zone} detailed />
           <div className="legend">
             <span><i className="sw sup" />{supportLegend}</span>
             <span><i className="sw res" />{resistanceLegend}</span>
@@ -82,6 +83,7 @@ export function Detail({ flow, asset: a, onClose }: Props) {
             compact
           />
         </div>
+        <FlowPanel symbol={a.symbol} />
         <div className="cols">
           <section>
             <h3>{m.whyRank}</h3>

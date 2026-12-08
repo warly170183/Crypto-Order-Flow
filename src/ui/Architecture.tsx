@@ -788,6 +788,21 @@ export function Architecture({ flow, onOpenBoard, onInspectAsset }: Props) {
           </div>
         </div>
       </section>
+
+      <section className="arch-section">
+        <div className="arch-sec-head">
+          <div>
+            <h2>05. Motor de order flow</h2>
+          </div>
+        </div>
+        <ul className="arch-bullets">
+          <li>Al abrir una moneda, el motor local se suscribe a las operaciones una a una de OKX (canal trades-all) y al libro de 400 niveles (canal books), y pide por REST la historia hacia atrás hasta cubrir las horas elegidas.</li>
+          <li>Las operaciones se guardan en memoria en columnas (id, hora, precio, cantidad en moneda base, lado agresor). Los ids de OKX son consecutivos por instrumento: un salto de id es una operación que falta, y se detecta y se rellena desde la historia.</li>
+          <li>El footprint, el delta, el CVD y el perfil se calculan en el motor a partir de esas operaciones; la pantalla solo dibuja. El volumen reconstruido se compara con las velas oficiales de OKX con «npm run comprobar-volumen».</li>
+          <li>La pantalla recibe los datos por un canal de eventos del servidor (SSE) como mucho dos veces por segundo. Las órdenes de recuperar, parar y cerrar son POST con cabecera propia y comprobación de origen.</li>
+          <li>Titán lee el resultado en /api/titan/radar y /api/titan/orderflow (solo lectura: nunca abre monedas ni inicia descargas) y sabe dónde está la app por datos/runtime.json.</li>
+        </ul>
+      </section>
     </div>
   );
 }

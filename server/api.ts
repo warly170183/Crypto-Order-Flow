@@ -18,7 +18,7 @@ const error = (status: number, message: string, extra?: Record<string, unknown>)
   body: { error: message, ...extra },
 });
 
-export function handleApi(path: string, query: URLSearchParams, radar: Radar, ifNoneMatch?: string): ApiReply {
+export function handleApi(path: string, query: URLSearchParams, radar: Radar, ifNoneMatch?: string, extra: { hub?: { list(): string[]; socket(): { state: string } } } = {}): ApiReply {
   const parts = path.replace(/^\/api\/?/, '').split('/').filter(Boolean);
   try {
     for (let i = 0; i < parts.length; i++) parts[i] = decodeURIComponent(parts[i]);
@@ -39,6 +39,8 @@ export function handleApi(path: string, query: URLSearchParams, radar: Radar, if
           '/api/flow/crypto?format=text': 'a plain-text brief to paste into an AI chat',
           '/api/flow/crypto/{SYMBOL}': 'one perpetual in full, with 5-minute candles',
           '/api/market/crypto': 'the raw crypto market file the board is drawn from',
+          '/api/titan/radar': 'the radar for Titán (schema titan.radar.v1)',
+          '/api/titan/orderflow': 'order flow of the perpetuals open in the app, read-only (schema titan.orderflow.v1)',
         },
         parameters: {
           window: WINDOWS.map(w => w.id),
@@ -52,7 +54,10 @@ export function handleApi(path: string, query: URLSearchParams, radar: Radar, if
 
   if (parts[0] === 'health') {
     const { status } = radar.snapshot();
-    return { status: 200, body: { ok: true, appId: APP_ID, version: VERSION, time: new Date().toISOString(), radar: status } };
+    return {
+      status: 200,
+      body: { ok: true, appId: APP_ID, version: VERSION, time: new Date().toISOString(), radar: status, orderflow: extra.hub ? { open: extra.hub.list(), socket: extra.hub.socket().state } : undefined },
+    };
   }
 
   const market = parts[1];

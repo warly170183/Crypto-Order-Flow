@@ -7,6 +7,8 @@ export const OKX = 'https://www.okx.com/api/v5';
  */
 export const LIMITS: Record<string, [number, number]> = {
   '/market/tickers': [10, 2000],
+  '/market/history-trades': [4, 1000],
+  '/public/instruments': [10, 2000],
   '/market/candles': [20, 2000],
   '/public/open-interest': [10, 2000],
   '/public/funding-rate': [10, 2000],

@@ -883,6 +883,23 @@ export function UserManual({
           <li>{es ? 'El volumen agresor y el open interest necesitan cubrir la ventana; si no, se indica «sin dato».' : 'Taker volume and open interest must cover the window; otherwise it says there is no data.'}</li>
         </ul>
       </section>
+
+      {/* Module 05: order flow and footprint */}
+      <section className="arch-section">
+        <div className="arch-sec-head">
+          <div>
+            <h2>{es ? '05. Order flow y footprint de una moneda' : '05. Order flow and footprint of a coin'}</h2>
+          </div>
+        </div>
+        <ul className="arch-bullets">
+          <li>{es ? 'Abre una moneda del tablero: debajo de las velas está el panel Order flow. Al abrirla, la app empieza a recuperar las últimas 4 horas de operaciones de OKX (puedes elegir de 1 a 12).' : 'Open a coin on the board: the Order flow panel sits under the candles. Opening it starts recovering the last 4 hours of OKX trades (1 to 12 selectable).'}</li>
+          <li>{es ? 'Cada columna es una vela y cada fila un nivel de precio. En cada celda, las ventas agresoras van a la izquierda y las compras a la derecha, en moneda base. Negrita con marco = desequilibrio diagonal (por defecto 3:1). El marco oscuro es el POC de esa vela.' : 'Each column is a candle and each row a price level. In each cell, aggressor sells are on the left and buys on the right, in base currency. Bold with a frame = diagonal imbalance (3:1 by default). The dark frame is that candle’s POC.'}</li>
+          <li>{es ? 'Debajo: delta de la vela, volumen y CVD (delta acumulado desde la primera operación que tiene la app, no desde el inicio del día). A la derecha del footprint: perfil de operaciones con POC, VAH y VAL (70 % del volumen). Más a la derecha: libro de órdenes.' : 'Below: candle delta, volume and CVD (cumulative delta from the first trade the app holds, not from the start of the day). Right of the footprint: trade profile with POC, VAH and VAL (70 % of volume). Further right: the order book.'}</li>
+          <li>{es ? 'Rayado = faltan operaciones en esa vela (un corte de conexión o historia aún sin recuperar). No leas una vela rayada como completa. Si no llegan datos de OKX, el panel se apaga en gris y lo dice.' : 'Hatched = trades are missing in that candle (a connection cut or history not yet recovered). Do not read a hatched candle as complete. If OKX data stops, the panel greys out and says so.'}</li>
+          <li>{es ? 'La app mantiene como máximo 3 monedas a la vez; si abres una cuarta se cierra la menos usada. Solo una pestaña recibe datos: la última que abras. Es contexto de lectura, no una señal de entrada.' : 'The app keeps at most 3 coins at once; opening a fourth closes the least used. Only one tab streams: the last one you open. It is reading context, not an entry signal.'}</li>
+        </ul>
+      </section>
     </div>
   );
 }
+

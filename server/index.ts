@@ -1,11 +1,15 @@
 import { spawn } from 'node:child_process';
-import { createReadStream, existsSync, statSync } from 'node:fs';
+import { createReadStream, existsSync, mkdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { extname, join, normalize, resolve, sep } from 'node:path';
 import { gzipSync } from 'node:zlib';
 import { APP_ID, VERSION, handleApi } from './api';
 import { localHost } from './guard';
 import { Radar } from './radar';
+import { FlowHub } from './flow/hub';
+import { handleFlow } from './flow/routes';
+import { titanOrderflow, titanRadar } from './titan';
+import { okxClient } from './okx/http';
 
 const ROOT = resolve(import.meta.dirname, '..');
 const HOST = '127.0.0.1';
@@ -15,7 +19,11 @@ const args = new Set(process.argv.slice(2));
 const dev = args.has('--dev');
 
 const log = (msg: string) => console.log(`[${new Date().toTimeString().slice(0, 8)}] ${msg}`);
-const radar = new Radar({ log });
+const okx = okxClient();
+const radar = new Radar({ log, okx });
+// The two OKX socket addresses can be replaced for testing against a local stand-in.
+const wsUrls = process.env.COF_WS_BUSINESS && process.env.COF_WS_PUBLIC ? { business: process.env.COF_WS_BUSINESS, public: process.env.COF_WS_PUBLIC } : undefined;
+const hub = new FlowHub({ okx, log, urls: wsUrls });
 const dist = resolve(ROOT, 'dist');
 let port = FIRST_PORT;
 
@@ -45,13 +53,19 @@ function send(req: IncomingMessage, res: ServerResponse, status: number, body: s
 }
 
 function onApi(req: IncomingMessage, res: ServerResponse, url: URL) {
+  if (handleFlow(req, res, url, { hub, radar, port: () => port, log })) return;
   const base = { 'cache-control': 'no-cache' };
   if (req.method !== 'GET' && req.method !== 'HEAD') {
     send(req, res, 405, JSON.stringify({ error: 'only GET' }), TYPES['.json'], base);
     return;
   }
   try {
-    const r = handleApi(url.pathname, url.searchParams, radar, req.headers['if-none-match']);
+    const r =
+      url.pathname === '/api/titan/radar'
+        ? titanRadar(radar, Date.now())
+        : url.pathname === '/api/titan/orderflow'
+          ? titanOrderflow(hub, url.searchParams, Date.now())
+          : handleApi(url.pathname, url.searchParams, radar, req.headers['if-none-match'], { hub });
     const headers: Record<string, string> = { ...base, ...(r.etag ? { etag: r.etag } : {}) };
     if (r.status === 304) {
       res.writeHead(304, headers);
@@ -107,6 +121,25 @@ async function running(): Promise<string | null> {
     }),
   );
   return found.find(u => u != null) ?? null;
+}
+
+/** datos/runtime.json tells other programs (Titán) where this copy is listening; it is removed when it stops. */
+const RUNTIME = join(ROOT, 'datos', 'runtime.json');
+function writeRuntime(url: string) {
+  try {
+    mkdirSync(join(ROOT, 'datos'), { recursive: true });
+    writeFileSync(RUNTIME, JSON.stringify({ appId: APP_ID, version: VERSION, url, port, pid: process.pid, startedAt: new Date().toISOString() }, null, 2));
+    process.on('exit', clearRuntime);
+  } catch (e) {
+    log(`Could not write ${RUNTIME}: ${e instanceof Error ? e.message : e}`);
+  }
+}
+function clearRuntime() {
+  try {
+    rmSync(RUNTIME, { force: true });
+  } catch {
+    /* nothing to remove */
+  }
 }
 
 function openBrowser(url: string) {
@@ -178,10 +211,13 @@ async function main() {
   const link = `http://${HOST}:${port}`;
   console.log(`\n  Crypto Order Flow ${VERSION}${dev ? ' (dev)' : ''}\n  ${link}\n  Close this window to stop it.\n`);
   radar.start();
+  writeRuntime(link);
   openBrowser(link);
 
   const shutdown = async () => {
+    clearRuntime();
     radar.stop();
+    hub.stopAll();
     await vite?.close();
     server.close();
     process.exit(0);
